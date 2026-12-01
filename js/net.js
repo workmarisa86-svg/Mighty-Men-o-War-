@@ -25,8 +25,10 @@ import { titleOf, titleKey } from './record.js';
 import { WEAPON_IDS } from './items.js';
 import { B, SOLID } from './blocks.js';
 
-const PREFIX = 'mmow-siege-';
-const WORDS = ['WOLF', 'BEAR', 'COLT', 'HAWK', 'MULE', 'DUST', 'GOLD', 'IRON', 'RUST', 'SAGE', 'MESA', 'FORT', 'DEER', 'LARK', 'CROW', 'PINE', 'BULL', 'FOX'];
+const PREFIX = 'mmow-g4-';
+// join codes: four capital letters (no numbers), e.g. KQRT
+const newCode = () => Array.from({ length: 4 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
+export const cleanCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z]/g, '');
 const SEND_HZ = 12, MEN_HZ = 8, AN_HZ = 5, AN_RANGE = 140, PIECE = 60000, MAX_PLAYERS = 8;
 const HIDES = ['hide', 'wolf_hide', 'bear_hide'];
 // player against player: how much each weapon takes (of 100; a bar is 10). Head shots count the same.
@@ -105,7 +107,7 @@ export class Net {
     this.role = 'host'; this.name = name; this.pvp = !!pvp; this.myId = 'H';
     this.mode = mode; this.coop = !!coop; if (mode === 'war') this.pvp = !coop;
     for (let k = 0; k < 6; k++) {
-      const code = WORDS[Math.floor(Math.random() * WORDS.length)] + '-' + (10 + Math.floor(Math.random() * 90));
+      const code = newCode();
       try { await this.openPeer(P, PREFIX + code.toLowerCase()); this.code = code; break; }
       catch (e) { if (e.type !== 'unavailable-id' || k === 5) throw new Error('server:' + ((e && e.type) || 'error')); }
     }
@@ -117,7 +119,7 @@ export class Net {
     let P;
     try { P = await loadLib(); } catch { throw new Error('load'); }
     this.role = 'guest'; this.name = name;
-    this.code = code.trim().toUpperCase().replace(/\s+/g, '');
+    this.code = cleanCode(code);
     try { await this.openPeer(P, null); } catch (e) { throw new Error('server:' + ((e && e.type) || 'error')); }      // (this device can't reach the connection service)
     return new Promise((res, rej) => {
       const timer = setTimeout(() => { this.joinFail = null; rej(new Error(this.hostConn && this.hostConn.open ? 'timeout' : 'link:timeout')); }, 25000);
@@ -322,7 +324,7 @@ export class Net {
         if (Math.abs(g.time - m.time) > 0.002) g.time = m.time;
         if (g.forts) g.forts.netOwners(m.forts, this.flip);
         return;
-      case 'travel': this.app.netTravel(m); return;
+      case 'travel': this.travelChoice(m); return;
       case 'travelReq': if (this.host) this.travelAsk(c.pid, m.to, m.by); return;
       case 'arrived': this.arrived = m; if (this.app.inNetTravel) { const sk = document.getElementById('tskip'); if (sk) sk.click(); } return;
       case 'wend': {
@@ -643,6 +645,23 @@ export class Net {
     g.hud.dirtyHotbar = true;
   }
   ownHq() { const g = this.game; return !!(g.forts && g.forts.list.some((f) => f.owner === 'ally')); }
+  // (friend) the host is leaving for another country: go with them, or stay and play this one on your own
+  travelChoice(m) {
+    const g = this.game;
+    if (!g) { this.app.netTravel(m); return; }
+    const old = document.getElementById('travelAsk'); if (old) old.remove();
+    const el = document.createElement('div'); el.id = 'travelAsk';
+    el.style.cssText = 'position:fixed;left:50%;top:90px;transform:translateX(-50%);z-index:30;background:rgba(20,18,14,.9);color:#f3e6c8;border:2px solid rgba(243,230,200,.5);border-radius:10px;padding:10px 14px;font:600 15px Oswald,sans-serif;text-align:center;max-width:calc(100vw - 32px)';
+    const p = document.createElement('p'); p.textContent = t('net.hostLeaving', { to: t('cname.' + m.cfg.country) }); el.appendChild(p);
+    const row = document.createElement('div'); row.className = 'row';
+    const go = document.createElement('button'); go.className = 'btn small primary'; go.textContent = t('net.goWith');
+    const stay = document.createElement('button'); stay.className = 'btn small'; stay.textContent = t('net.stayHere');
+    row.append(go, stay); el.appendChild(row); document.body.appendChild(el);
+    let done = false;
+    const pick = (with_) => { if (done) return; done = true; el.remove(); if (with_) this.app.netTravel(m); else this.app.netStay(); };
+    go.onclick = () => pick(true); stay.onclick = () => pick(false);
+    sfx.tick && sfx.tick();
+  }
   // (host) a friend asks to travel to another country: Go or Stay
   travelAsk(pid, to, by) {
     const g = this.game, P = this.players.get(pid);
