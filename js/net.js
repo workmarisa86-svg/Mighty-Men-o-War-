@@ -338,6 +338,9 @@ export class Net {
       case 'bags': this.bags = m.b || []; return;
       // War: a soldier's loot, shared with friends on your side
       case 'loot': if (g.pickups && !g.pickups.byNet(m.id)) { g.pickups.spawn(m.i, m.n, m.x, m.y, m.z); g.pickups.list[g.pickups.list.length - 1].net = m.id; } return;
+      // War: a friend's order to their own squad (the host's game runs the soldiers)
+      case 'order': { const n = g.enemies ? g.enemies.remoteOrder(c.pid, this.teamOf(c.pid), m.cmd, { point: m.point, fortIdx: m.fort }) : 0; this.sendTo(c, { t: 'orderAck', n, cmd: m.cmd }); return; }
+      case 'orderAck': this.toast(m.n > 0 ? t('net.orderOk', { n: m.n }) : t(m.n === -1 ? 'order.noFort' : m.n === -2 ? 'order.noBase' : 'order.nobody')); if (m.n > 0) sfx.toggle && sfx.toggle(); return;
       case 'lootGone': { const it = g.pickups && g.pickups.byNet(m.id); if (it) g.pickups.removeItem(it); return; }
       case 'lootTake': {
         const it = g.pickups && g.pickups.byNet(m.id);
@@ -594,12 +597,18 @@ export class Net {
     return { x: x0 + 0.5, y: sy, z: z0 + 0.5 };
   }
   placeSafe(at) { const p = this.game.player, s = this.safeSpot(at); p.pos.set(s.x, s.y, s.z); p.vel.set(0, 0, 0); }
+  // (guest, War) your order goes to the host's game, which commands your squad there
+  sendOrder(cmd, at = {}) {
+    const g = this.game, p = at.point;
+    this.sendTo(this.hostConn, { t: 'order', cmd, point: p ? [r2(p.x), r2(p.y), r2(p.z)] : null, fort: at.fort && g.forts ? g.forts.list.indexOf(at.fort) : -1 });
+    return 1;
+  }
   // (host, War) a dead soldier's loot: shown to the friends on your side, for whoever grabs it first
-  shareLoot(it) {
+  shareLoot(it, forTeam = 'ally') {
     if (!it || this.mode !== 'war') return;
     it.net = this.lootSeq = (this.lootSeq || 0) + 1;
     const m = { t: 'loot', id: it.net, i: it.id, n: it.n, x: r2(it.pos.x), y: r2(it.pos.y), z: r2(it.pos.z) };
-    for (const [id, c] of this.conns) if (this.teamOf(id) === 'ally') this.sendTo(c, m);
+    for (const [id, c] of this.conns) if (this.teamOf(id) === forTeam) this.sendTo(c, m);
   }
   // online War: a rifle, a pistol, a knife and two grenades
   giveKit() {
