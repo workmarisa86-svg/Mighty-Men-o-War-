@@ -2270,6 +2270,7 @@ export class Enemies {
     items.forEach(([id, n], i) => {
       const a = i / items.length * Math.PI * 2;
       g.pickups.spawn(id, n, p.x + Math.cos(a) * 0.5, p.y + 0.6, p.z + Math.sin(a) * 0.5);
+      if (g.net && g.net.host) g.net.shareLoot(g.pickups.list[g.pickups.list.length - 1]);      // (online: friends on your side can grab it too)
     });
   }
 

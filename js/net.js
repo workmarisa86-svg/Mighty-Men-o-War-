@@ -333,6 +333,17 @@ export class Net {
         else this.addChat(m.n, m.s);
         return;
       case 'bags': this.bags = m.b || []; return;
+      // War: a soldier's loot, shared with friends on your side
+      case 'loot': if (g.pickups && !g.pickups.byNet(m.id)) { g.pickups.spawn(m.i, m.n, m.x, m.y, m.z); g.pickups.list[g.pickups.list.length - 1].net = m.id; } return;
+      case 'lootGone': { const it = g.pickups && g.pickups.byNet(m.id); if (it) g.pickups.removeItem(it); return; }
+      case 'lootTake': {
+        const it = g.pickups && g.pickups.byNet(m.id);
+        if (!it) return;                                   // (someone was quicker)
+        g.pickups.removeItem(it);
+        this.sendTo(c, { t: 'give', items: { [it.id]: it.n }, kind: 'pick' });
+        this.toAll({ t: 'lootGone', id: m.id });
+        return;
+      }
       // another player shoots, swings, throws: you see and hear it
       case 'fx': {
         if (this.host) this.toAll(m, c.pid);
@@ -580,6 +591,13 @@ export class Net {
     return { x: x0 + 0.5, y: sy, z: z0 + 0.5 };
   }
   placeSafe(at) { const p = this.game.player, s = this.safeSpot(at); p.pos.set(s.x, s.y, s.z); p.vel.set(0, 0, 0); }
+  // (host, War) a dead soldier's loot: shown to the friends on your side, for whoever grabs it first
+  shareLoot(it) {
+    if (!it || this.mode !== 'war') return;
+    it.net = this.lootSeq = (this.lootSeq || 0) + 1;
+    const m = { t: 'loot', id: it.net, i: it.id, n: it.n, x: r2(it.pos.x), y: r2(it.pos.y), z: r2(it.pos.z) };
+    for (const [id, c] of this.conns) if (this.teamOf(id) === 'ally') this.sendTo(c, m);
+  }
   // online War: a rifle, a pistol, a knife and two grenades
   giveKit() {
     const g = this.game;
@@ -761,9 +779,10 @@ export class Net {
   giveItems(items, name, kind) {
     const g = this.game;
     let n = 0;
-    for (const [id, k] of Object.entries(items || {})) if (ITEMS[id] && k > 0) { g.give(id, k, kind !== 'skin'); n += k; }
+    const plain = kind === 'skin' || kind === 'pick';
+    for (const [id, k] of Object.entries(items || {})) if (ITEMS[id] && k > 0) { g.give(id, k, !plain); n += k; }
     g.hud.dirtyHotbar = true;
-    if (kind === 'skin') return;          // (skinning: the usual "you got..." notes)
+    if (plain) { if (kind === 'pick') sfx.click(); return; }          // (skinning: the usual "you got..." notes)
     g.hud.toast(t('net.tookBag', { name, n })); sfx.done();
   }
   updateBags() {
