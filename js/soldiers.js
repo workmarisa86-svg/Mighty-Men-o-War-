@@ -607,12 +607,13 @@ export class Enemies {
   // --------------------------------------------------------------- orders
   // The player's squad: any number of allies, from one soldier to everyone.
   followers() { return this.list.filter((s) => s.alive && s.role === 'follow'); }
-  squadMembers() { return this.list.filter((s) => s.alive && s.faction === 'ally' && !s.surrender && s.inSquad); }
+  squadMembers() { return this.list.filter((s) => s.alive && s.faction === 'ally' && !s.surrender && s.inSquad && !s.leaderId); }
   selection() { return this.list.filter((s) => s.alive && s.selected && s.faction === 'ally'); }
   select(s, on) { s.selected = on; s.refreshMark(); }
   clearSelection() { for (const s of this.list) if (s.selected) this.select(s, false); }
   // who an order goes to: the selected group, else one aimed soldier, else the whole squad
   recipients(aimed, cmd, point = null) {
+    if (this.proxy) return ['net'];                     // (online, a friend's game: your squad is chosen there)
     const sel = this.selection();
     if (sel.length) return sel;
     if (aimed && aimed.alive && aimed.faction === 'ally') return [aimed];
@@ -630,6 +631,7 @@ export class Enemies {
   // cmd: follow | hold | defend | cover | spread | advance | attack; at = { point, fort }
   issue(cmd, group, at = {}) {
     const g = this.game, F = g.forts;
+    if (this.proxy) return g.net.sendOrder(cmd, at);      // (a friend's battle: their game commands your squad)
     if (!group.length) { g.hud.toast(t('order.nobody')); return 0; }
     let fort = null;
     if (cmd === 'attack') {
@@ -692,6 +694,45 @@ export class Enemies {
       i++;
     }
     sfx.toggle();
+    return i;
+  }
+  // (host, online) a friend's order to their own squad: soldiers of their side near them (or already with them)
+  remoteOrder(pid, team, cmd, at = {}) {
+    const g = this.game, F = g.forts, P = g.net && g.net.players.get(pid), lead = P && P.pos;
+    if (!lead) return 0;
+    let group = this.list.filter((s) => s.alive && !s.surrender && s.leaderId === pid);
+    if (cmd === 'follow' || !group.length) group = group.concat(this.list.filter((s) => s.alive && !s.surrender && s.armed && s.faction === team && !s.leaderId && !s.inSquad && s.role !== 'garrison' && Math.hypot(s.pos.x - lead.x, s.pos.z - lead.z) < 30));
+    if (!group.length) return 0;
+    const point = at.point ? new THREE.Vector3(at.point[0], at.point[1], at.point[2]) : lead.clone();
+    const byDist = (a, b) => Math.hypot(a.center.x - point.x, a.center.z - point.z) - Math.hypot(b.center.x - point.x, b.center.z - point.z);
+    const picked = at.fortIdx >= 0 ? F.list[at.fortIdx] : null;
+    let fort = null;
+    if (cmd === 'attack') { fort = picked && picked.owner !== team ? picked : F.list.filter((f) => f.owner !== team).sort(byDist)[0]; if (!fort) return -1; }
+    if (cmd === 'defend') { fort = picked && picked.owner === team ? picked : F.list.filter((f) => f.owner === team).sort(byDist)[0]; if (!fort) return -2; }
+    const rsq = (this.rsq || (this.rsq = {}))[pid] || (this.rsq[pid] = this.newSquad(lead, team));
+    if (cmd === 'attack') { rsq.tnt = 3; rsq.fort = fort; }
+    const c = group.reduce((acc, m) => ({ x: acc.x + m.pos.x / group.length, z: acc.z + m.pos.z / group.length }), { x: 0, z: 0 });
+    let i = 0;
+    for (const s of group) {
+      if (cmd === 'disperse') {
+        s.leaderId = null; s.spread = false; s.holdPos = null; s.dest = null;
+        const f = F && F.list.filter((x) => x.owner === team).sort((a, b) => Math.hypot(a.center.x - s.pos.x, a.center.z - s.pos.z) - Math.hypot(b.center.x - s.pos.x, b.center.z - s.pos.z))[0];
+        if (f) this.joinGarrison(s, f);
+        else { if (s.squad) s.squad.members = s.squad.members.filter((m) => m !== s); const sq = this.newSquad(s.pos, team); sq.mode = 'regroup'; sq.wp = { x: s.pos.x, z: s.pos.z }; sq.members.push(s); s.squad = sq; s.setRole('scatter'); }
+        i++; continue;
+      }
+      if (s.squad !== rsq) { if (s.squad) s.squad.members = s.squad.members.filter((m) => m !== s); s.squad = rsq; rsq.members.push(s); s.post = null; s.home = null; }
+      s.leaderId = pid; s.spread = false;
+      if (cmd === 'follow') s.setRole('follow');
+      else if (cmd === 'hold') { s.setRole('hold'); s.holdPos = s.pos.clone(); }
+      else if (cmd === 'spread') { s.spread = true; const sp = this.freeSpotNear(this.spreadAround({ x: c.x, y: s.pos.y, z: c.z }, i, group.length, 4), s.pos.y) || s.pos; s.setRole('hold'); s.holdPos = new THREE.Vector3(sp.x, sp.y, sp.z); }
+      else if (cmd === 'defend') { s.setRole('defend'); s.defendFort = fort; s.patrolT = 0; }
+      else if (cmd === 'cover') { s.setRole('cover'); s.anchor = s.pos.clone(); s.threat = s.target ? s.target.pos.clone() : point.clone(); }
+      else if (cmd === 'advance') { s.setRole('advance'); s.dest = this.spreadAround(point, i, group.length, 2.6); }
+      else if (cmd === 'attack') { s.setRole('attack'); s.attackFort = fort; }
+      else if (cmd === 'distract') { s.setRole('distract'); s.dest = this.spreadAround(point, i, group.length, 2.5); s.distractT = 0; s.noiseT = 0; }
+      i++;
+    }
     return i;
   }
   // old single-soldier / whole-squad entry points (orders panel)
@@ -1549,6 +1590,16 @@ export class Enemies {
     // Under orders they still shoot at what they see, but only from where
     // the order puts them.
     if (tgt) P.face = tgt.pos;
+    if (role === 'follow' && s.leaderId) {
+      // following a friend (online): keep close to them, spread around
+      const L = g.net && g.net.players.get(s.leaderId), lp = L && L.pos;
+      if (!lp) { s.setRole('hold'); s.holdPos = s.pos.clone(); return; }
+      const sq = s.squad && s.squad.members ? s.squad.members : [s], i = Math.max(0, sq.indexOf(s)), a = i * 2.4 + 1, r = 2.2 + (i % 3) * 0.9;
+      const slot = { x: lp.x + Math.cos(a) * r, y: lp.y, z: lp.z + Math.sin(a) * r }, d = Math.hypot(s.pos.x - slot.x, s.pos.z - slot.z);
+      if (Math.hypot(s.pos.x - lp.x, s.pos.z - lp.z) > 110) { const at = this.freeSpotNear(slot, lp.y) || slot; s.pos.set(at.x, at.y, at.z); s.path = null; return; }
+      if (d > 1.6) { P.goal = slot; P.speed = d > 20 ? 7 : 5.2; }
+      return;
+    }
     if (role === 'follow') {
       if (pl.raft && pl.raft.box && pl.raft.t !== undefined && pdist < 7) this.boardRaft(s, pl.raft);
       const slot = s.slot || pl.pos;
@@ -1647,13 +1698,14 @@ export class Enemies {
     if (role === 'attack') {
       const f = s.attackFort;
       if (!f || f.owner === 'ally') { if (f) { s.setRole('defend'); s.defendFort = f; } else s.setRole('follow'); return; }
-      const i = this.psq.members.filter((m) => m.role === 'attack').indexOf(s);
+      const asq = s.leaderId && s.squad ? s.squad : this.psq;
+      const i = asq.members.filter((m) => m.role === 'attack').indexOf(s);
       if (!f.blown && !f.doorOpen) {
         const ox = f.doorOut.x - f.doorIn.x, oz = f.doorOut.z - f.doorIn.z, L = Math.hypot(ox, oz), sgn = i % 2 ? 1 : -1, row = Math.floor(i / 2);
         P.goal = i === 0 ? f.doorOut : { x: f.doorOut.x + (-oz / L) * sgn * (3 + row * 1.6), z: f.doorOut.z + (ox / L) * sgn * (3 + row * 1.6) };
         P.speed = 4.4; P.crouch = i !== 0;
         const dd = Math.hypot(s.pos.x - f.doorOut.x, s.pos.z - f.doorOut.z);
-        if (dd < 4 && this.psq.tnt > 0 && !g.explosives.litNear(new THREE.Vector3(f.doorCenter.x, f.base, f.doorCenter.z), 4)) { s.squad = this.psq; this.plantAtDoor(s, f, 'ally'); }
+        if (dd < 4 && asq.tnt > 0 && !g.explosives.litNear(new THREE.Vector3(f.doorCenter.x, f.base, f.doorCenter.z), 4)) { s.squad = asq; this.plantAtDoor(s, f, s.faction); }
         if (tgt) P.face = tgt.pos;
       } else { P.goal = { x: f.cx + 0.5 + (i % 3 - 1) * 2, z: f.cz + 0.5 + (Math.floor(i / 3) - 1) * 2 }; P.speed = 4.6; }
     }
@@ -2257,8 +2309,9 @@ export class Enemies {
 
   // Defeated enemies drop everything they carried.
   dropLoot(s) {
-    if (s.faction !== 'enemy') return;
-    const g = this.game, p = s.pos;
+    const g = this.game, p = s.pos, versus = g.net && g.net.host && g.net.mode === 'war' && !g.net.coop;
+    if (s.faction !== 'enemy' && !versus) return;           // (online versus: your side's fallen drop loot for the other side)
+    const forTeam = s.faction === 'enemy' ? 'ally' : 'enemy';
     const items = [];
     items.push([s.weapon || 'knife', 1]);
     if (s.grenades > 0) items.push(['grenade', s.grenades]);
@@ -2270,7 +2323,9 @@ export class Enemies {
     items.forEach(([id, n], i) => {
       const a = i / items.length * Math.PI * 2;
       g.pickups.spawn(id, n, p.x + Math.cos(a) * 0.5, p.y + 0.6, p.z + Math.sin(a) * 0.5);
-      if (g.net && g.net.host) g.net.shareLoot(g.pickups.list[g.pickups.list.length - 1]);      // (online: friends on your side can grab it too)
+      const it = g.pickups.list[g.pickups.list.length - 1];
+      if (forTeam !== 'ally') it.forTeam = forTeam;
+      if (g.net && g.net.host) g.net.shareLoot(it, forTeam);      // (online: friends on your side can grab it too)
     });
   }
 

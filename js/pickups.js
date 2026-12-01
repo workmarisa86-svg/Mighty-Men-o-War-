@@ -38,6 +38,7 @@ export class Pickups {
       if (it.pos.y < 0) it.pos.y = 0;
       it.sprite.position.set(it.pos.x, it.pos.y + Math.sin(it.t * 2.5) * 0.06, it.pos.z);
       const d = Math.hypot(it.pos.x - p.x, it.pos.z - p.z);
+      if (it.forTeam && g.net && it.forTeam !== g.net.team) { it.sprite.visible = false; continue; }     // (online versus: loot for the other side)
       if (d < 1.6 && Math.abs(it.pos.y - (p.y + 0.5)) < 2 && it.age > 0.4) {
         // online: a soldier's loot shared with your friends. A friend asks the host for it (the first
         // one there gets it); the host takes it and it goes from everyone's ground
