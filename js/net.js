@@ -571,7 +571,7 @@ export class Net {
   sendTravel(next) { this.toAll({ t: 'travel', cfg: next.cfg, edits: next.edits || null }); }
   // a trip (or the host's): the old map's things go; the next map attaches again
   leaveMap() {
-    for (const P of this.players.values()) this.dropAvatar(P);
+    for (const P of this.players.values()) { this.dropAvatar(P); P.st = null; P.pos = null; P.seen = 0; }      // (positions from the old map mean nothing on the next)
     for (const m of this.bagMeshes.values()) m.removeFromParent();
     this.bagMeshes.clear(); this.bags = [];
     for (const d of this.decoyList()) this.dropDecoy(d);
