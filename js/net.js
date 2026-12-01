@@ -76,7 +76,8 @@ export class Net {
     this.bags = []; this.bagMeshes = new Map(); this.bagSeq = 1;
     this.parts = {}; this.nextId = 1; this.closed = false; this.waiting = [];
     this.lastBy = null; this.friendsT = 0;
-    this.mode = 'siege'; this.coop = true; this.team = 'ally';     // (War: co-op or versus; your team, as the host's game names it) this.anT = 0; this.shimList = []; this.chat = [];
+    this.anT = 0; this.shimList = []; this.chat = [];
+    this.mode = 'siege'; this.coop = true; this.team = 'ally';     // (War: co-op or versus; your team, as the host's game names it)
   }
   get host() { return this.role === 'host'; }
   get guest() { return this.role === 'guest'; }
