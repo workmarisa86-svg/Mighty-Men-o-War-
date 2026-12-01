@@ -1,4 +1,7 @@
-// TNT, grenades, smoke grenades and tank shells.
+// TNT, grenades, smoke grenades, gas bombs and tank shells.
+// Gas (War): a yellow-green cloud that hurts anyone in it without a gas mask
+// (players, soldiers, animals); with a mask in your kit it goes on by itself.
+// Smoke and gas thrown by another player are seen by everyone (net.js 'proj').
 // TNT destroys terrain and player-built blocks, never built-in structures.
 import * as THREE from 'three';
 import { SEA } from './config.js';
@@ -37,6 +40,15 @@ export class Explosives {
     this.boxGeo = new THREE.BoxGeometry(1.03, 1.03, 1.03);
     this.gMat = new THREE.MeshLambertMaterial({ color: 0x4c5338 });
     this.sMat = new THREE.MeshLambertMaterial({ color: 0x6a6e66 });
+    this.gasMat = new THREE.MeshLambertMaterial({ color: 0x8a8a3a });
+    this.gasT = 0; this.maskT = 0;
+    // the view through a gas mask (two round lenses), and the sting of gas without one
+    this.maskEl = document.createElement('div'); this.maskEl.id = 'gasmaskview'; this.maskEl.hidden = true;
+    this.maskEl.innerHTML = '<svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><defs><mask id="gml"><rect width="160" height="90" fill="white"/><ellipse cx="52" cy="42" rx="30" ry="28" fill="black"/><ellipse cx="108" cy="42" rx="30" ry="28" fill="black"/></mask><radialGradient id="gmg"><stop offset="0.7" stop-color="rgba(140,170,140,0)"/><stop offset="1" stop-color="rgba(160,180,160,0.45)"/></radialGradient></defs><rect width="160" height="90" fill="#0c0d0b" mask="url(#gml)"/><ellipse cx="52" cy="42" rx="30" ry="28" fill="url(#gmg)" stroke="#3a3a32" stroke-width="3"/><ellipse cx="108" cy="42" rx="30" ry="28" fill="url(#gmg)" stroke="#3a3a32" stroke-width="3"/></svg>';
+    this.maskEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4';
+    this.fogEl = document.createElement('div'); this.fogEl.hidden = true;
+    this.fogEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4;background:radial-gradient(ellipse at center, rgba(170,180,60,0.18), rgba(130,140,30,0.55))';
+    document.body.append(this.maskEl, this.fogEl);
     this.shellMat = new THREE.MeshBasicMaterial({ color: 0xffd080 });
     if (!smokeTex) smokeTex = makeSmokeTex();
   }
@@ -175,13 +187,14 @@ export class Explosives {
   // --------------------------------------------------------- projectiles
   throw(kind, pos, vel, owner = 'player') {
     const stick = kind === 'dynamite';
-    const geo = kind === 'smoke' || stick ? new THREE.CylinderGeometry(0.07, 0.07, stick ? 0.32 : 0.22, 8) : new THREE.SphereGeometry(0.1, 8, 6);
-    const mesh = new THREE.Mesh(geo, stick ? (this.dMat || (this.dMat = new THREE.MeshLambertMaterial({ color: 0xb02a1a }))) : kind === 'smoke' ? this.sMat : this.gMat);
+    const can = kind === 'smoke' || kind === 'gasbomb';
+    const geo = can || stick ? new THREE.CylinderGeometry(0.07, 0.07, stick ? 0.32 : 0.22, 8) : new THREE.SphereGeometry(0.1, 8, 6);
+    const mesh = new THREE.Mesh(geo, stick ? (this.dMat || (this.dMat = new THREE.MeshLambertMaterial({ color: 0xb02a1a }))) : kind === 'smoke' ? this.sMat : kind === 'gasbomb' ? this.gasMat : this.gMat);
     const g = this.game;
     if (owner === 'player' && g.net) g.net.send({ t: 'proj', k: kind, p: [pos.x, pos.y, pos.z].map((x) => Math.round(x * 100) / 100), v: [vel.x, vel.y, vel.z].map((x) => Math.round(x * 100) / 100) });
     mesh.position.copy(pos);
     this.game.scene.add(mesh);
-    const p = { kind, pos: pos.clone(), vel: vel.clone(), t: kind === 'smoke' ? 1.6 : stick ? 2.4 : GRENADE.fuse, owner, mesh, warned: false, ghost: owner === 'remote' };
+    const p = { kind, pos: pos.clone(), vel: vel.clone(), t: can ? 1.6 : stick ? 2.4 : GRENADE.fuse, owner, mesh, warned: false, ghost: owner === 'remote' };
     this.projectiles.push(p);
     return p;
   }
@@ -232,6 +245,8 @@ export class Explosives {
     p.t -= dt;
     if (p.kind === 'dynamite' && Math.random() < 0.6) g.particles.burst(p.pos.x, p.pos.y + 0.18, p.pos.z, [1, 0.75, 0.3], 1, 0.6, 0.25, 0);      // (the lit fuse sparks)
     if (p.t > 0) return true;
+    // smoke and gas: everyone makes the cloud where it lands (another player's too)
+    if (p.kind === 'smoke' || p.kind === 'gasbomb') { this.makeSmoke(p.pos, p.kind === 'gasbomb', p.owner); if (!p.ghost) g.enemies.grenadeAt(p.pos, p.owner); return false; }
     if (p.ghost) return false;                           // (another player's throw: their blast comes over the network)
     if (p.kind === 'dynamite') {
       // thrown dynamite goes off like a stick set by hand: a small crater, and it hurts everyone close by
@@ -240,25 +255,24 @@ export class Explosives {
       else this.explode(p.pos.x, p.pos.y, p.pos.z, { radius: GRENADE.radius, power: GRENADE.power, destroy: true, owner: p.owner });
       return false;
     }
-    if (p.kind === 'smoke') this.makeSmoke(p.pos);
-    else this.explode(p.pos.x, p.pos.y, p.pos.z, { radius: GRENADE.radius, power: GRENADE.power, destroy: false, owner: p.owner, door: 0.25 });
+    this.explode(p.pos.x, p.pos.y, p.pos.z, { radius: GRENADE.radius, power: GRENADE.power, destroy: false, owner: p.owner, door: 0.25 });
     g.enemies.grenadeAt(p.pos, p.owner);
     return false;
   }
 
   // ------------------------------------------------------------- smoke
-  makeSmoke(pos) {
+  makeSmoke(pos, gas = false, owner = 'player') {
     const group = new THREE.Group();
     const puffs = [];
     for (let i = 0; i < 18; i++) {
-      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0xb8b8b0, transparent: true, opacity: 0, depthWrite: false }));
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: gas ? 0xc4c86a : 0xb8b8b0, transparent: true, opacity: 0, depthWrite: false }));
       m.userData.off = new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 1.5, (Math.random() - 0.5) * 2);
       m.userData.drift = new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.15 + Math.random() * 0.2, (Math.random() - 0.5) * 0.6);
       group.add(m); puffs.push(m);
     }
     group.position.copy(pos);
     this.game.scene.add(group);
-    this.smokes.push({ pos: pos.clone(), group, puffs, t: 0, life: 22, r: 0.5 });
+    this.smokes.push({ pos: pos.clone(), group, puffs, t: 0, life: gas ? 18 : 22, r: 0.5, gas, owner });
     sfx.smoke(Math.max(0, 1 - this.game.camera.position.distanceTo(pos) / 40));
   }
   // Does the segment a->b pass through a smoke cloud? (blocks sight)
@@ -311,12 +325,39 @@ export class Explosives {
       return false;
     });
     this.flashLight.intensity = Math.max(0, this.flashLight.intensity - dt * 200);
+    this.gasT += dt;
+    if (this.gasT >= 0.4) { this.gasTick(this.gasT); this.gasT = 0; }
+  }
+  // gas clouds: anyone inside without a mask is hurt; a mask in your kit goes on by itself
+  gasTick(dt) {
+    const g = this.game, clouds = this.smokes.filter((s) => s.gas && s.r >= 1.2 && s.t < s.life - 2);
+    const inside = (p) => clouds.find((s) => Math.hypot(p.x - s.pos.x, p.z - s.pos.z) < s.r * 0.9 && p.y > s.pos.y - 1.5 && p.y < s.pos.y + s.r + 1);
+    const pl = g.player, here = !g.dead && !g.dying && inside(pl.pos);
+    if (here) {
+      if (g.has('gasmask')) { if (this.maskT <= 0) { g.hud.toast(t('gas.maskOn')); sfx.toggle && sfx.toggle(); } this.maskT = 3; }
+      else { g.damage(9 * dt, 'gas'); if (!this.warned) { this.warned = true; g.hud.toast(t('gas.noMask'), 'warn'); } }
+    } else { this.warned = false; this.maskT = Math.max(0, this.maskT - dt); }
+    g.maskOn = this.maskT > 0;
+    this.maskEl.hidden = !g.maskOn || !document.body.classList.contains('ingame');
+    this.fogEl.hidden = !(here && !g.maskOn);
+    // soldiers (the host's game decides) and animals
+    const E = g.enemies;
+    if (E && !E.proxy) for (const s of E.list) {
+      if (!s.alive) continue;
+      const c = inside(s.pos);
+      if (c) {
+        if (s.hasMask) { s.maskT = 4; s.rig.setMask(true); }
+        else { E.hurt(s, 11 * dt, { by: c.owner === 'player' ? 'player' : 'blast' }); s.fleeT = 1.6; s.fleeFrom = c.pos.clone(); }
+      } else if (s.maskT > 0) { s.maskT -= dt; if (s.maskT <= 0) s.rig.setMask(false); }
+    }
+    if (g.animals && clouds.length) for (const a of g.animals.list) if (inside(a.pos)) g.animals.hurt(a, 10 * dt, false);
   }
 
   dispose() {
     for (const k of [...this.lit.keys()]) this.unlight(k);
     for (const p of this.projectiles) this.game.scene.remove(p.mesh);
     for (const s of this.smokes) this.game.scene.remove(s.group);
+    this.maskEl.remove(); this.fogEl.remove();
     this.game.scene.remove(this.flashLight);
   }
 }

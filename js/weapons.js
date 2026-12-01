@@ -31,6 +31,7 @@ export const WEAPONS = {
   // a stick of dynamite, lit and thrown (it can still be set at a door or a rock with E)
   dynamite: { throw: true, rate: 0.9, reticle: 'arc' },
   smoke:   { throw: true, rate: 0.9, reticle: 'arc' },
+  gasbomb: { throw: true, rate: 0.9, reticle: 'arc' },
 };
 
 // Siege and Town Life: the revolver holds eight and both period guns fire and reload much faster

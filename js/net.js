@@ -17,6 +17,7 @@ import { Character } from './characters.js';
 import { hasGunModel } from './gunmodels.js';
 import { GAME_VERSION } from './config.js';
 import { t } from './i18n.js';
+import { COUNTRY } from './countries.js';
 import { sfx } from './audio.js';
 import { ITEMS } from './items.js';
 import { saveSiege } from './storage.js';
@@ -322,6 +323,7 @@ export class Net {
         if (g.forts) g.forts.netOwners(m.forts, this.flip);
         return;
       case 'travel': this.app.netTravel(m); return;
+      case 'travelReq': if (this.host) this.travelAsk(c.pid, m.to, m.by); return;
       case 'arrived': this.arrived = m; if (this.app.inNetTravel) { const sk = document.getElementById('tskip'); if (sk) sk.click(); } return;
       case 'wend': {
         const win = this.team === 'ally' ? m.allyWin : !m.allyWin;
@@ -432,6 +434,8 @@ export class Net {
         this.menT = 1 / MEN_HZ;
         for (const [id, c] of this.conns) { const P = this.players.get(id); if (P && P.pos) this.sendTo(c, { t: 'sol', s: g.enemies.netList(P.pos, 170) }); }
       }
+      // each friend gets a squad of their own, as you start with yours (soldiers.js giveSquad)
+      for (const P of this.players.values()) if (P.pos && P.st && !(P.st[6] & 4) && g.enemies.enabled && (g.campaign || g.battle) && !(g.enemies.rsqGiven && g.enemies.rsqGiven.has(P.id))) g.enemies.giveSquad(P.id, this.teamOf(P.id), P.pos);
       this.warT = (this.warT || 0) - dt;
       if (this.warT <= 0) { this.warT = 1; this.toAll({ t: 'war', bt: g.battle ? g.battle.t : 0, time: g.time, forts: g.forts.list.map((f) => f.owner) }); }
       // the supply trucks on the roads (trucks.js)
@@ -469,7 +473,7 @@ export class Net {
   myState() {
     const g = this.game, p = g.player;
     const W = g.powers;
-    const fl = (p.crouch ? 1 : 0) | (p.running ? 2 : 0) | (g.dying || g.dead ? 4 : 0) | (W && W.on('shadow') ? 8 : 0) | (W && W.on('ghost') ? 16 : 0);
+    const fl = (p.crouch ? 1 : 0) | (p.running ? 2 : 0) | (g.dying || g.dead ? 4 : 0) | (W && W.on('shadow') ? 8 : 0) | (W && W.on('ghost') ? 16 : 0) | (g.lightOn ? 32 : 0) | (g.maskOn ? 64 : 0);
     return [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z), r2(p.yaw), r2(p.pitch), g.selected() || '', fl, r2(Math.hypot(p.vel.x, p.vel.z)), Math.round(p.health), g.record ? g.record.level : 1, this.team === 'enemy' ? 1 : 0];
   }
   updateBar() {
@@ -501,7 +505,9 @@ export class Net {
       const stale = now - (P.seen || now) > 6000, ghost = !!(fl & 16);
       P.stale = stale;
       P.av.root.visible = !stale && (!ghost || Math.sin(now / 70) > 0.93);       // (Ghost: only a flicker now and then)
-      P.tag.visible = !stale && !ghost;
+      P.tag.visible = !stale && !ghost && this.mode !== 'war';      // (War: no names over other players' heads)
+      P.av.setMask(!!(fl & 64));
+      this.lamp(P, !stale && !!(fl & 32) && !(fl & 4), pitch);
       const k = Math.min(1, dt * 12);
       if (Math.hypot(x - P.pos.x, z - P.pos.z) > 8) P.pos.set(x, y, z);
       else { P.pos.x += (x - P.pos.x) * k; P.pos.y += (y - P.pos.y) * k; P.pos.z += (z - P.pos.z) * k; }
@@ -517,7 +523,22 @@ export class Net {
       P.tag.position.set(P.pos.x, P.pos.y + ((fl & 4) ? 0.7 : (fl & 1) ? 1.75 : 2.2), P.pos.z);
     }
   }
+  // another player's flashlight: seen only while it is on (a beam and its light)
+  lamp(P, on, pitch) {
+    if (!on) { if (P.lamp) P.lamp.visible = false; return; }
+    if (!P.lamp) {
+      const L = new THREE.Group();
+      const spot = new THREE.SpotLight(0xfff2d6, 18, 40, 0.45, 0.5, 1); spot.position.set(0, 0, 0); spot.target.position.set(0, 0, -5); L.add(spot, spot.target);
+      const geo = new THREE.ConeGeometry(Math.tan(0.42) * 9, 9, 20, 1, true); geo.translate(0, -4.5, 0); geo.rotateX(Math.PI / 2);
+      const cone = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffe6b8, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+      L.add(cone); this.game.scene.add(L); P.lamp = L;
+    }
+    P.lamp.visible = true;
+    P.lamp.position.set(P.pos.x - Math.sin(P.yaw) * 0.3, P.pos.y + 1.35, P.pos.z - Math.cos(P.yaw) * 0.3);
+    P.lamp.rotation.set(pitch || 0, P.yaw, 0, 'YXZ');
+  }
   dropAvatar(P) {
+    if (P.lamp) { P.lamp.removeFromParent(); P.lamp = null; }
     if (P.av) { P.av.dispose(); P.av = null; }
     if (P.tag) { P.tag.removeFromParent(); P.tag.material.map.dispose(); P.tag.material.dispose(); P.tag = null; }
   }
@@ -622,6 +643,23 @@ export class Net {
     g.hud.dirtyHotbar = true;
   }
   ownHq() { const g = this.game; return !!(g.forts && g.forts.list.some((f) => f.owner === 'ally')); }
+  // (host) a friend asks to travel to another country: Go or Stay
+  travelAsk(pid, to, by) {
+    const g = this.game, P = this.players.get(pid);
+    if (!g || !g.campaign || !to || to === g.cfg.country) return;
+    const old = document.getElementById('travelAsk'); if (old) old.remove();
+    const el = document.createElement('div'); el.id = 'travelAsk'; el.className = 'warAlertLike';
+    el.style.cssText = 'position:fixed;left:50%;top:90px;transform:translateX(-50%);z-index:30;background:rgba(20,18,14,.88);color:#f3e6c8;border:2px solid rgba(243,230,200,.5);border-radius:10px;padding:10px 14px;font:600 15px Oswald,sans-serif;text-align:center';
+    const nm = document.createElement('p'); nm.textContent = t('net.travelReq', { name: P ? P.name : '?', to: t('cname.' + to) }); el.appendChild(nm);
+    const row = document.createElement('div'); row.className = 'row';
+    const go = document.createElement('button'); go.className = 'btn small primary'; go.textContent = t('net.travelGo');
+    const no = document.createElement('button'); no.className = 'btn small'; no.textContent = t('net.travelNo');
+    row.append(go, no); el.appendChild(row); document.body.appendChild(el);
+    const act = (yes) => { el.remove(); if (yes && this.game === g) this.app.travel({ to, by: by === 'boat' && COUNTRY[to] && COUNTRY[to].coast ? 'boat' : 'plane', n: g.enemies.followers().length }); };
+    go.onclick = () => act(true); no.onclick = () => act(false);
+    sfx.tick && sfx.tick();
+    setTimeout(() => el.remove(), 20000);
+  }
   // (host, open world) you leave for another country: your friends come with you
   sendTravel(next) { this.toAll({ t: 'travel', cfg: next.cfg, edits: next.edits || null, by: next.arrival && next.arrival.by, time: this.game ? this.game.time : 0 }); }
   // a trip (or the host's): the old map's things go; the next map attaches again

@@ -103,6 +103,8 @@ export function installWarUI(UI) {
     if (rg) rg.oninput = () => { this.mapN = +rg.value; panel.querySelector('#nval').textContent = rg.value; };
     panel.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => {
       const take = rg ? +rg.value : n;
+      // online, a friend: the host decides; ask them to go there
+      if (g.net && g.net.guest) { g.net.send({ t: 'travelReq', to: sel, by: b.dataset.go }); g.hud.toast(t('net.travelAsked', { name: t('cname.' + sel) })); this.app.closePanel(); return; }
       this.app.game.overlay = null;
       this.app.travel({ to: sel, by: b.dataset.go, n: take });
     });
@@ -111,7 +113,7 @@ export function installWarUI(UI) {
   // ---- the armory: weapons, grenades and explosives -------------------------
   P.r_armory = function () {
     const g = this.app.game;
-    const stock = [['rifle', 1], ['smg', 1], ['pistol', 1], ['spistol', 1], ['sniper', 1], ['grenade', 4], ['smoke', 2], ['tnt', 3], ['helmet', 1], ['vest', 1]];
+    const stock = [['rifle', 1], ['smg', 1], ['pistol', 1], ['spistol', 1], ['sniper', 1], ['grenade', 4], ['smoke', 2], ['gasbomb', 2], ['gasmask', 1], ['tnt', 3], ['helmet', 1], ['vest', 1]];
     const rows = stock.map(([id, k]) => `<div class="shop-row"><span>${t('item.' + id)} ×${k}</span><b>${g.count(id)} / ${carryCap(id, g.record ? g.record.level : 1)}</b>
       <button class="btn small primary" data-take="${id}" data-k="${k}">${t('hq.take')}</button></div>`).join('');
     // what you can carry grows with your War rank (record.js)

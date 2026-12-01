@@ -43,8 +43,8 @@ class Heap {
   get size() { return this.k.length; }
 }
 
-// where a road leaves an HQ: just outside its door
-export function roadEnd(f) { const [ox, oz] = rot(f.side, 0, HALF + 3); return { x: f.cx + ox, z: f.cz + oz }; }
+// where a road meets an HQ: behind it, away from the door (trucks wait there, out of the way)
+export function roadEnd(f) { const [ox, oz] = rot(f.side, 0, -(HALF + 3)); return { x: f.cx + ox, z: f.cz + oz }; }
 
 function findPath(W, D, tops, water, blocked, a, b, sea) {
   const N = W * D, cost = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1);
@@ -108,9 +108,19 @@ function smoothPath(p) {
 export function planRoads(world, tops, water, forts, sea) {
   const W = world.W, D = world.D;
   const blocked = new Uint8Array(W * D);
-  for (const f of forts) for (let dz = -HALF - 1; dz <= HALF + 1; dz++) for (let dx = -HALF - 1; dx <= HALF + 1; dx++) {
-    const x = f.cx + dx, z = f.cz + dz;
-    if (x >= 0 && z >= 0 && x < W && z < D) blocked[x + z * W] = 1;
+  // roads keep off the HQs, and off the ground in front of their doors (the way in and out stays clear)
+  const apron = new Uint8Array(W * D);
+  for (const f of forts) {
+    for (let dz = -HALF - 4; dz <= HALF + 4; dz++) for (let dx = -HALF - 4; dx <= HALF + 4; dx++) {
+      const x = f.cx + dx, z = f.cz + dz;
+      if (x < 0 || z < 0 || x >= W || z >= D) continue;
+      apron[x + z * W] = 1;
+      if (Math.max(Math.abs(dx), Math.abs(dz)) <= HALF + 1) blocked[x + z * W] = 1;
+    }
+    for (let lz = HALF + 1; lz <= HALF + 10; lz++) for (let lx = -4; lx <= 4; lx++) {
+      const [ox, oz] = rot(f.side, lx, lz), x = f.cx + ox, z = f.cz + oz;
+      if (x >= 0 && z >= 0 && x < W && z < D) blocked[x + z * W] = 1;
+    }
   }
   // which HQs to join: the shortest roads that link them all (a spanning tree)
   const ends = forts.map(roadEnd), edges = [], inTree = [0];
@@ -133,7 +143,8 @@ export function planRoads(world, tops, water, forts, sea) {
     // the height along the road: the land's, smoothed, at most ~1 block per 2.2 m
     const at = (q) => { const k = Math.floor(q.x) + Math.floor(q.z) * W; return water[k] ? SEA : tops[k]; };
     let y = pts.map(at);
-    for (let pass = 0; pass < 2; pass++) y = y.map((_, i) => { let s = 0, n = 0; for (let j = -6; j <= 6; j++) { const v = y[i + j]; if (v != null) { s += v; n++; } } return s / n; });
+    // (a light smoothing: the road stays level with the ground around it, only easing the bumps)
+    for (let pass = 0; pass < 2; pass++) y = y.map((_, i) => { let s = 0, n = 0; for (let j = -3; j <= 3; j++) { const v = y[i + j]; if (v != null) { s += v; n++; } } return s / n; });
     y[0] = at(pts[0]); y[y.length - 1] = at(pts[pts.length - 1]);
     const MAXS = 0.45;
     for (let i = 1; i < y.length; i++) y[i] = Math.min(Math.max(y[i], y[i - 1] - MAXS), y[i - 1] + MAXS);
@@ -156,6 +167,7 @@ export function planRoads(world, tops, water, forts, sea) {
   for (let k = 0; k < W * D; k++) {
     const d = near[k];
     if (d > BANK || blocked[k]) continue;
+    if (apron[k] && d > ROAD_R + 0.4) continue;             // (the ground round an HQ stays as it is)
     // the blocks under the road: a block below the smooth surface, so nothing pokes through it
     if (d <= ROAD_R + 0.4) { mask[k] = 1; roadY[k] = Math.floor(nearY[k]) - 1; if (!water[k]) tops[k] = roadY[k]; continue; }
     if (water[k]) continue;

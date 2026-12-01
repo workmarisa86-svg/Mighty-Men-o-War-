@@ -94,6 +94,7 @@ class Soldier {
     this.squad = squad; this.role = 'squad';
     this.weapon = armed ? this.T.weapon : null;
     this.grenades = armed ? (this.T.grenades || 0) : 0;
+    this.hasMask = Math.random() < 0.4; this.maskT = 0;        // (about 4 in 10 carry a gas mask)
     this.tnt = armed ? (this.T.tnt || 0) : 0;
     this.ammo = this.T.mag;
     this.iron = Math.floor(Math.random() * 5);
@@ -665,7 +666,11 @@ export class Enemies {
     if (!quiet) this.callout(s, 'promoted');
     return true;
   }
-  squadMembers() { return this.list.filter((s) => s.alive && s.faction === 'ally' && !s.surrender && s.inSquad && !s.leaderId); }
+  squadMembers() {
+    // (a friend's game: the men the host's game gave you, who take your orders)
+    if (this.proxy) { const me = this.game.net && this.game.net.myId; return this.list.filter((s) => s.alive && s.faction === 'ally' && s.leaderId && s.leaderId === me); }
+    return this.list.filter((s) => s.alive && s.faction === 'ally' && !s.surrender && s.inSquad && !s.leaderId);
+  }
   selection() { return this.list.filter((s) => s.alive && s.selected && s.faction === 'ally'); }
   select(s, on) { s.selected = on; s.refreshMark(); }
   clearSelection() { for (const s of this.list) if (s.selected) this.select(s, false); }
@@ -755,6 +760,18 @@ export class Enemies {
     return i;
   }
   // (host, online) a friend's order to their own squad: soldiers of their side near them (or already with them)
+  // (host) a friend's own squad: four men of their side who follow them and take their orders
+  giveSquad(pid, team, pos) {
+    const given = this.rsqGiven || (this.rsqGiven = new Set());
+    if (given.has(pid) || !this.enabled || this.proxy) return;
+    given.add(pid);
+    const rsq = (this.rsq || (this.rsq = {}))[pid] || (this.rsq[pid] = Object.assign(this.newSquad(pos, team), { player: true }));
+    for (let k = 0; k < 4; k++) {
+      const x = pos.x + (k % 2 ? 1.6 : -1.6), z = pos.z + 1.5 + k * 0.9, y = this.ground(x, z, pos.y + 2) ?? pos.y;
+      const s = this.add(team, k === 0 ? 'gunner' : 'rifleman', x, y, z, rsq, true);
+      s.leaderId = pid; s.setRole('follow');
+    }
+  }
   remoteOrder(pid, team, cmd, at = {}) {
     const g = this.game, F = g.forts, P = g.net && g.net.players.get(pid), lead = P && P.pos;
     if (!lead) return 0;
@@ -771,7 +788,7 @@ export class Enemies {
     const given = this.rsqGiven || (this.rsqGiven = new Set());
     if (!group.length && !given.has(pid) && cmd !== 'disperse') {
       given.add(pid);
-      const sq0 = (this.rsq || (this.rsq = {}))[pid] || (this.rsq[pid] = this.newSquad(lead, team));
+      const sq0 = (this.rsq || (this.rsq = {}))[pid] || (this.rsq[pid] = Object.assign(this.newSquad(lead, team), { player: true }));
       for (let k = 0; k < 4; k++) {
         const x = lead.x + (k % 2 ? 1.6 : -1.6), z = lead.z + 1.5 + k * 0.9, y = this.ground(x, z, lead.y + 2) ?? lead.y;
         group.push(this.add(team, k === 0 ? 'gunner' : 'rifleman', x, y, z, sq0, true));
@@ -784,7 +801,7 @@ export class Enemies {
     let fort = null;
     if (cmd === 'attack') { fort = picked && picked.owner !== team ? picked : F.list.filter((f) => f.owner !== team).sort(byDist)[0]; if (!fort) return -1; }
     if (cmd === 'defend') { fort = picked && picked.owner === team ? picked : F.list.filter((f) => f.owner === team).sort(byDist)[0]; if (!fort) return -2; }
-    const rsq = (this.rsq || (this.rsq = {}))[pid] || (this.rsq[pid] = this.newSquad(lead, team));
+    const rsq = (this.rsq || (this.rsq = {}))[pid] || (this.rsq[pid] = Object.assign(this.newSquad(lead, team), { player: true }));
     if (cmd === 'attack') { rsq.tnt = 3; rsq.fort = fort; }
     const c = group.reduce((acc, m) => ({ x: acc.x + m.pos.x / group.length, z: acc.z + m.pos.z / group.length }), { x: 0, z: 0 });
     let i = 0;
@@ -2433,7 +2450,8 @@ export class Enemies {
       if (Math.hypot(s.pos.x - pos.x, s.pos.z - pos.z) > R) continue;
       if (!s.netId) s.netId = this.netSeq = (this.netSeq || 0) + 1;
       out.push([s.netId, types.indexOf(s.type), s.faction === 'ally' ? 0 : 1, r(s.pos.x), r(s.pos.y), r(s.pos.z), r(s.yaw), s.alive ? 1 : 0, s.crouch ? 1 : 0,
-        now - (s.firedAt || 0) < 160 ? 1 : 0, r(s.speed || 0), s.weapon || '', r(s.deadT || 0), s.target ? 1 : 0, s.surrender ? 1 : 0]);
+        now - (s.firedAt || 0) < 160 ? 1 : 0, r(s.speed || 0), s.weapon || '', r(s.deadT || 0), s.target ? 1 : 0, s.surrender ? 1 : 0,
+        s.leaderId || '', s.leaderId ? s.role : '', Math.round(s.hp), s.maskT > 0 ? 1 : 0]);      // (a friend's own men: who leads them, their order, health; a gas mask on)
     }
     return out;
   }
@@ -2441,7 +2459,7 @@ export class Enemies {
   // (guest) the host's soldiers as they are now; flip: you are on the host's other team
   netSoldiers(list, flip) {
     const types = Object.keys(SOLDIER_TYPES), seen = new Set();
-    for (const [id, ti, f, x, y, z, yaw, alive, crouch, fired, spd, weapon, deadT, aim, surr] of list) {
+    for (const [id, ti, f, x, y, z, yaw, alive, crouch, fired, spd, weapon, deadT, aim, surr, lead, role, hp, mask] of list) {
       seen.add(id);
       let s = this.byNet.get(id);
       const faction = (f === 0) !== !!flip ? 'ally' : 'enemy';
@@ -2453,6 +2471,8 @@ export class Enemies {
       if ((weapon || null) !== s.weapon) s.arm(weapon || null);
       s.net = { x, y, z, yaw, spd, aim: !!aim };
       s.crouch = !!crouch; s.surrender = !!surr;
+      s.leaderId = lead || null; if (role) { if (s.role !== role) { s.role = role; s.refreshMark(); } } if (hp != null) s.hp = hp;
+      s.rig.setMask(!!mask);
       if (fired && !s.netFired) { s.netFired = true; s.fired = true; s.netShot = true; } else if (!fired) s.netFired = false;
       if (!alive && s.alive) { s.alive = false; s.deadT = deadT; s.fallDir = 1; if (s.mark) s.mark.visible = false; }
     }

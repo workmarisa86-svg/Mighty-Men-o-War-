@@ -25,7 +25,9 @@ export const ITEMS = {
   meat_raw: { food: 15 },
   meat_cooked: { food: 45 },
   medkit: { heal: 50 },
-  foodcrate: {},                               // War: a supply truck's cargo (feeds your training camp when picked up)
+  foodcrate: {},
+  gasmask: {},                                 // War: a gas mask (worn by itself in gas)
+  gasbomb: { throwable: true },                // War: a gas bomb (a cloud that hurts anyone without a mask)                               // War: a supply truck's cargo (feeds your training camp when picked up)
   helmet: { armor: 0.15 },
   vest: { armor: 0.25 },
   scuba: { armor: 0, worn: true },     // unlimited air under water; lost when you are defeated
@@ -110,6 +112,15 @@ const WAR_ONLY = ['car', 'grenade', 'smoke', 'tnt', 'sandbag', 'wire', 'watchtow
 export function recipesFor(town) { return RECIPES.filter((r) => town ? !WAR_ONLY.includes(r.id) && !r.war : !r.town); }
 
 const ICON_DRAW = {
+  gasmask(c) {
+    c.fillStyle = '#3b3d35'; c.beginPath(); c.ellipse(24, 22, 15, 17, 0, 0, Math.PI * 2); c.fill();
+    for (const x of [17, 31]) { c.fillStyle = '#5c6052'; c.beginPath(); c.arc(x, 18, 6, 0, Math.PI * 2); c.fill(); c.fillStyle = '#9fb4ac'; c.beginPath(); c.arc(x, 18, 4.3, 0, Math.PI * 2); c.fill(); }
+    c.fillStyle = '#5c6052'; c.fillRect(18, 33, 12, 12); c.fillStyle = '#33362e'; for (const y of [35, 39, 43]) c.fillRect(17, y, 14, 1.6);
+  },
+  gasbomb(c) {
+    c.fillStyle = '#8a8a3a'; c.fillRect(16, 12, 16, 28); c.fillStyle = '#3a3a20'; c.fillRect(16, 12, 16, 4); c.fillRect(21, 7, 6, 6);
+    c.fillStyle = '#e8e070'; c.fillRect(16, 24, 16, 5); c.fillStyle = '#2a2a18'; c.font = 'bold 7px sans-serif'; c.fillText('GAS', 18, 37);
+  },
   foodcrate(c) {
     c.fillStyle = '#8a6a42'; c.fillRect(8, 12, 32, 26); c.strokeStyle = '#3a2a18'; c.lineWidth = 2; c.strokeRect(8, 12, 32, 26);
     c.beginPath(); c.moveTo(8, 12); c.lineTo(40, 38); c.moveTo(40, 12); c.lineTo(8, 38); c.stroke();
