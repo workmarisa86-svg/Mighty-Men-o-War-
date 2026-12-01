@@ -182,8 +182,24 @@ class App {
     if (g) { g.dispose(); this.game = null; }
     document.body.classList.remove('ingame'); this.input.enabled = false; this.input.exitLock(); this.ui.hide();
     const other = (s) => (s === 'axis' ? 'allies' : 'axis'), side = net.team === 'enemy' ? other(m.cfg.side) : m.cfg.side, now = Date.now();
-    net.spawn = null;
-    await this.startGame({ v: SAVE_FORMAT, id: 'online-world', name: 'Online', created: now, updated: now, followers: 0, cfg: Object.assign({}, m.cfg, { side }), edits: m.edits });
+    net.spawn = null; net.arrived = null;
+    // the same trip as the host: the film (it ends when the host lands), then you arrive together
+    this.inNetTravel = true;
+    try { await this.travelScene({ by: m.by === 'boat' ? 'boat' : 'plane', to: m.cfg.country, side, n: 1, tod: 0.3, dateText: M.warDate ? M.warDate(m.time || 0) : '', weather: WEATHER[COUNTRY[m.cfg.country].climate] }); } catch { /* no film: straight on */ }
+    this.inNetTravel = false;
+    if (!net.arrived) this.ui.show('loading', { town: false });
+    await new Promise((res) => { const tick = () => (net.arrived || this.net !== net ? res() : setTimeout(tick, 200)); tick(); });
+    if (this.net !== net) return;
+    const a = net.arrived, at = { x: a.x + 2, y: a.y, z: a.z + 2 };
+    await this.startGame({ v: SAVE_FORMAT, id: 'online-world', name: 'Online', created: now, updated: now, followers: 0, cfg: Object.assign({}, m.cfg, { side }), edits: m.edits,
+      player: { x: at.x, y: at.y, z: at.z, yaw: 0, pitch: 0, health: 100, hunger: 100 } });
+    net.snapT = 0;
+    const g2 = this.game;
+    if (!g2) return;
+    // by plane: you jump beside the host (they are on their way down too); by boat or to HQ: beside them on the ground
+    if (a.chute && g2.paratroops && net.team === 'ally') g2.paratroops.playerJump(at.x, at.z);
+    else if (net.team === 'ally') net.placeSafe(at);
+    else net.snapT = 60;                          // (versus, the other side: your own HQ)
   }
   stopOnline() { if (this.net) { this.net.close(); this.net = null; } }
 

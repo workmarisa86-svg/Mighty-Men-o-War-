@@ -148,6 +148,8 @@ export class Net {
     // online War: everyone starts armed (attackers hold no HQ to arm at); after a trip, friends come to you
     if (this.mode === 'war' && fresh) this.giveKit();
     if (this.guest && this.mode === 'war' && !fresh) { this.snapT = 60; this.snapped = false; }
+    // (host) you have arrived in the new country: your friends end their film and arrive with you (by parachute if you jumped)
+    if (this.host && this.mode === 'war' && !fresh) { const p = game.player.pos; this.toAll({ t: 'arrived', by: game.save && game.save.arrival ? game.save.arrival.by : 'hq', x: r2(p.x), y: r2(p.y), z: r2(p.z), chute: !!game.player.chute }); }
     for (const [c, m] of this.waiting) this.handle(c, m);
     this.waiting = [];
   }
@@ -212,7 +214,7 @@ export class Net {
       delete this.parts[m.id];
       try { m = JSON.parse(P.d.join('')); } catch { return; }
     }
-    if (!this.game && m.t !== 'welcome' && m.t !== 'refuse') { this.waiting.push([c, m]); return; }
+    if (!this.game && !['welcome', 'refuse', 'arrived', 'travel', 'bye'].includes(m.t)) { this.waiting.push([c, m]); return; }     // (between maps: the trip's own messages still get through)
     try { this.handle(c, m); } catch (e) { console.error('net', m.t, e); }
   }
   accept(c) {
@@ -318,6 +320,7 @@ export class Net {
         if (g.forts) g.forts.netOwners(m.forts, this.flip);
         return;
       case 'travel': this.app.netTravel(m); return;
+      case 'arrived': this.arrived = m; if (this.app.inNetTravel) { const sk = document.getElementById('tskip'); if (sk) sk.click(); } return;
       case 'wend': {
         const win = this.team === 'ally' ? m.allyWin : !m.allyWin;
         if (win && g.record) g.record.battle();
@@ -606,7 +609,7 @@ export class Net {
   }
   ownHq() { const g = this.game; return !!(g.forts && g.forts.list.some((f) => f.owner === 'ally')); }
   // (host, open world) you leave for another country: your friends come with you
-  sendTravel(next) { this.toAll({ t: 'travel', cfg: next.cfg, edits: next.edits || null }); }
+  sendTravel(next) { this.toAll({ t: 'travel', cfg: next.cfg, edits: next.edits || null, by: next.arrival && next.arrival.by, time: this.game ? this.game.time : 0 }); }
   // a trip (or the host's): the old map's things go; the next map attaches again
   leaveMap() {
     for (const P of this.players.values()) { this.dropAvatar(P); P.st = null; P.pos = null; P.seen = 0; }      // (positions from the old map mean nothing on the next)
