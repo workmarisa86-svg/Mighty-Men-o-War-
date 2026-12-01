@@ -145,7 +145,7 @@ export class Net {
     if (this.guest && this.mode === 'war' && this.spawn) { game.player.pos.set(this.spawn.x, this.spawn.y, this.spawn.z); game.player.vel.set(0, 0, 0); }
     // online War: everyone starts armed (attackers hold no HQ to arm at); after a trip, friends come to you
     if (this.mode === 'war' && fresh) this.giveKit();
-    if (this.guest && this.mode === 'war' && !fresh) this.snapT = 8;
+    if (this.guest && this.mode === 'war' && !fresh) { this.snapT = 60; this.snapped = false; }
     for (const [c, m] of this.waiting) this.handle(c, m);
     this.waiting = [];
   }
@@ -427,7 +427,9 @@ export class Net {
       // (after a trip: you arrive beside the host, or at your side's HQ in versus)
       this.snapT -= dt;
       const H = this.players.get('H');
-      if (this.team === 'ally' && H && H.st && Math.hypot(H.st[0] - g.player.pos.x, H.st[2] - g.player.pos.z) > 10) { g.player.pos.set(H.st[0] + 1.5, H.st[1] + 0.5, H.st[2] + 1.5); g.player.vel.set(0, 0, 0); }     // (for a few seconds: the host may still be landing)
+      // (while the host is still landing, up to a minute: until you move off on your own)
+      if (this.team === 'ally' && Math.hypot(g.player.vel.x, g.player.vel.z) > 1.5 && this.snapped) this.snapT = 0;
+      else if (this.team === 'ally' && H && H.st && Math.hypot(H.st[0] - g.player.pos.x, H.st[2] - g.player.pos.z) > 12) { g.player.pos.set(H.st[0] + 1.5, H.st[1] + 0.5, H.st[2] + 1.5); g.player.vel.set(0, 0, 0); this.snapped = true; }
       else if (this.team !== 'ally' && g.forts) { const f = g.forts.list.find((x) => x.owner === 'ally'); if (f) { g.player.pos.set(f.center.x, f.base + 1.2, f.center.z); this.snapT = 0; } }
     }
     this.updateAvatars(dt);
