@@ -110,7 +110,7 @@ export class UI {
     // Siege: your Siege (or a new one). War: a new battle world for playing together, co-op or versus
     const hostOpts = mode === 'war'
       ? `<p class="muted small">${t('net.warNote')}</p>
-         <p class="label">${t('net.battle')}</p><select id="nbattle">${BATTLES.map((b) => `<option value="${b.id}" ${b.id === bat ? 'selected' : ''}>${esc(t('battle.' + b.id))}</option>`).join('')}</select>
+         <p class="label">${t('net.battle')}</p><select id="nbattle"><option value="open" ${bat === 'open' ? 'selected' : ''}>${t('net.openWorld')}</option>${BATTLES.map((b) => `<option value="${b.id}" ${b.id === bat ? 'selected' : ''}>${esc(t('battle.' + b.id))}</option>`).join('')}</select>
          <p class="label">${t('net.yourSide')}</p>${seg('nside', [['allies', t('side.allies')], ['axis', t('side.axis')]], side)}
          ${seg('ncoop', [['1', t('net.coop')], ['0', t('net.versus')]], coop ? '1' : '0')}
          <p class="muted small">${t(coop ? 'net.coopNote' : 'net.versusNote')}</p>`
