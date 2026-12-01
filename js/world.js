@@ -30,6 +30,19 @@ export class World {
     if (y >= this.H || x < 0 || z < 0 || x >= this.W || z >= this.D) return B.AIR;
     return this.data[x + this.W * (z + this.D * y)];
   }
+  // War roads (roads.js): the space over a road (nothing may be built there but TNT), and a
+  // spot on or just above a road (a blast there leaves the ground whole)
+  overRoad(x, y, z) { const M = this.roadMask; if (!M || x < 0 || z < 0 || x >= this.W || z >= this.D) return false; const k = x + z * this.W; return M[k] === 1 && y > this.roadY[k] && y <= this.roadY[k] + 4; }
+  roadAt(x, y, z, r = 2) {
+    const M = this.roadMask; if (!M) return false;
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+      const bx = Math.floor(x) + dx, bz = Math.floor(z) + dz;
+      if (bx < 0 || bz < 0 || bx >= this.W || bz >= this.D) continue;
+      const k = bx + bz * this.W;
+      if (M[k] === 1 && y >= this.roadY[k] - 0.2 && y <= this.roadY[k] + 5) return true;
+    }
+    return false;
+  }
   isLocked(x, y, z) { return this.inside(x, y, z) && this.locked[this.idx(x, y, z)] === 1; }
   solidAt(x, y, z) { return SOLID[this.get(x, y, z)] === 1; }
 

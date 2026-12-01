@@ -7,6 +7,7 @@
 import { SEA } from './config.js';
 import { B } from './blocks.js';
 import { Simplex2, mulberry32, hash2 } from './noise.js';
+import { planRoads } from './roads.js';
 import { chooseFortSites, flattenForSite, stampFort, assignOwners, fortCount, FORT_NAMES } from './forts.js';
 import { COUNTRY, LANDS, BATTLE } from './countries.js';
 
@@ -125,6 +126,9 @@ export function generate(world) {
   const frnd = mulberry32(seed + 404);
   const forts = fortCount(world.cfg) ? chooseFortSites(world, tops, water, distLand, frnd, fortCount(world.cfg), alone ? { x: cxW, z: czW } : null, coast ? COAST + 34 : 0) : [];
   for (const f of forts) flattenForSite(tops, water, W, D, f);
+  // --- War: dirt roads between the headquarters (roads.js) ------------------
+  const R = world.cfg.country && forts.length > 1 ? planRoads(world, tops, water, forts, (x, z) => coast && z > D - COAST - 4) : null;
+  const roadNear = (x, z, r) => !!R && R.near[x + z * W] <= r;
 
   // --- columns -------------------------------------------------------------
   for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
@@ -151,6 +155,19 @@ export function generate(world) {
     }
     for (let y = top + 1; y < SEA; y++) world.data[world.idx(x, y, z)] = B.WATER;
   }
+
+  // the road surface: a dirt path that can't be dug or built on; over water, a deck on wooden piles
+  if (R) {
+    for (let k = 0; k < W * D; k++) {
+      if (!R.mask[k]) continue;
+      const x = k % W, z = (k / W) | 0, y = R.roadY[k];
+      const i = world.idx(x, y, z);
+      world.data[i] = B.PATH; world.locked[i] = 1;
+      if (water[k]) { if ((x + z) % 4 === 0) for (let yy = tops[k] + 1; yy < y; yy++) world.data[world.idx(x, yy, z)] = B.LOG; }
+      for (let yy = y + 1; yy <= y + 4; yy++) world.data[world.idx(x, yy, z)] = B.AIR;
+    }
+    world.roads = R.roads; world.roadMask = R.mask; world.roadY = R.roadY;
+  } else { world.roads = []; world.roadMask = null; world.roadY = null; }
 
   // --- iron ----------------------------------------------------------------
   const vein = (x, y, z, len, replace) => {
@@ -194,7 +211,7 @@ export function generate(world) {
     world.bridges = [];
     for (let tries = 0, made = 0; tries < 6000 && made < want; tries++) {
       const x0 = 8 + Math.floor(brnd() * (W - 16)), z0 = 8 + Math.floor(brnd() * (D - 16));
-      if (water[x0 + z0 * W] || tops[x0 + z0 * W] > SEA + 1 || nearFort(x0, z0, 16)) continue;
+      if (water[x0 + z0 * W] || tops[x0 + z0 * W] > SEA + 1 || nearFort(x0, z0, 16) || roadNear(x0, z0, 30)) continue;
       const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]], d0 = Math.floor(brnd() * 4);
       for (let q = 0; q < 4; q++) {
         const [dx, dz] = dirs[(d0 + q) % 4], px = dz !== 0 ? 1 : 0, pz = dx !== 0 ? 1 : 0;
@@ -235,7 +252,7 @@ export function generate(world) {
   const crops = [B.WHEAT_R, B.CARROT_R, B.CABBAGE_R];
   for (let z = 4; z < D - 4; z++) for (let x = 4; x < W - 4; x++) {
     const k = x + z * W, top = tops[k];
-    if (top <= SEA || crater[k] || nearFort(x, z, 14) || (coast && z > D - COAST - 10)) continue;
+    if (top <= SEA || crater[k] || nearFort(x, z, 14) || roadNear(x, z, 4) || (coast && z > D - COAST - 10)) continue;
     const f = n7.noise(x / 26, z / 26), here = world.data[world.idx(x, top, z)];
     if (here !== B.GRASS && here !== B.DIRT && here !== B.SAND) continue;
     if (L.rice && f > 1 - L.rice * 2.2 && x % 9 && z % 7) {
@@ -262,6 +279,7 @@ export function generate(world) {
     if (crater[x + z * W] === 1) continue;
     if (alone && Math.hypot(x - cxW, z - czW) < 8) continue;
     if (nearFort(x, z, 17)) continue;    // nothing to climb over the walls with
+    if (roadNear(x, z, 3.5)) continue;   // the roads stay clear
     let flat = true;
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (Math.abs(tops[x + dx + (z + dz) * W] - top) > 1) flat = false;
     if (!flat) continue;

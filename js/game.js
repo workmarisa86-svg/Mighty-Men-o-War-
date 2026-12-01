@@ -180,6 +180,7 @@ export class Game {
     this.vwar = !this.townMode && (this.cfg.gameType === 'tanks' || this.cfg.gameType === 'air') ? new VehicleWar(this) : null;
     this.paratroops = this.townMode ? null : new M.Paratroops(this);
     this.camp = this.campaign && M.TrainCamp ? new M.TrainCamp(this) : null;       // training camps in the HQs (camp.js)
+    this.trucks = this.campaign && M.Trucks ? new M.Trucks(this) : null;          // supply trucks on the roads (trucks.js)
     this.forts = new Forts(this, save.forts);
     this.cabin = new Cabin(this, save.cabin);
     this.enemies = new Enemies(this, { followers: save.followers, vets: save.vets });
@@ -222,6 +223,7 @@ export class Game {
   armor() { return (this.has('helmet') ? ITEMS.helmet.armor : 0) + (this.has('vest') ? ITEMS.vest.armor : 0); }
   give(id, n = 1, quiet = false) {
     if (!id || n <= 0) return;
+    if (id === 'foodcrate') { this.foodCrate(n); return; }
     this.inv.counts[id] = (this.inv.counts[id] || 0) + n;
     if (!this.inv.hotbar.includes(id)) {
       const free = this.inv.hotbar.indexOf(null);
@@ -231,6 +233,13 @@ export class Game {
     this.hud.dirtyHotbar = true;
   }
   selected() { return this.inv.hotbar[this.inv.sel]; }
+  // a supply truck's crate (trucks.js): food for your training camp (a friend's game: food to eat)
+  foodCrate(n = 1) {
+    const C = this.campaign;
+    if (C && !(this.net && this.net.guest)) { const K = C.camp; K.food[C.side] = Math.min(300, (K.food[C.side] || 0) + 40 * n); this.hud.toast(t('truck.crate', { n: 40 * n }), 'pick'); }
+    else this.give('meat_cooked', 3 * n);
+    sfx.done();
+  }
 
   // -------------------------------------------------------------------- chunks
   chunkKey(cx, cz) { return cx + cz * this.world.cx; }
@@ -344,6 +353,8 @@ export class Game {
 
     if (playing && !p.riding && !p.car && !vw) { this.handleDig(dt, input); this.handleUse(dt, input); this.handlePlace(dt, input); }
     else { this.dig.key = null; this.crack.visible = false; this.use.t = 0; }
+    // War: through binoculars, a click marks the enemy you look at for your squad (soldiers.js)
+    if (playing && this.scopeView.kind === 'binoc' && this.scopeView.t > 0.5 && !this.townMode && this.enemies && this.enemies.enabled && input.mouse.leftPressed) { input.mouse.leftPressed = false; input.mouse.left = false; this.enemies.spot(); }
     this.combat.update(dt, input, playing && !vw);
     this.updateCraft(dt);
     if (!frozen) this.updateHunger(dt);
@@ -360,6 +371,7 @@ export class Game {
       if (this.vwar) this.vwar.update(dt);
       if (this.paratroops) this.paratroops.update(dt);
       if (this.camp) this.camp.update(dt);
+      if (this.trucks) this.trucks.update(dt);
       if (this.horses) this.horses.update(dt);
       if (this.vehicles) this.vehicles.update(dt);
       this.collide.update();
@@ -809,6 +821,7 @@ export class Game {
     if (cur !== B.AIR && cur !== B.WATER && cur !== B.LEAVES) return;
     if (this.blockOverlapsBodies(x, y, z)) return;
     if (this.forts.protectedCell(x, y, z)) { this.hud.toast(t('fort.noBuild')); sfx.error(); return; }
+    if (def.block !== B.TNT && this.world.overRoad(x, y, z)) { this.hud.toast(t('road.noBuild')); sfx.error(); return; }      // (War roads: only TNT)
     this.world.set(x, y, z, def.block);
     if (this.town && this.town.extras) this.town.extras.onPlace(x, y, z, def.block);
     // a door is two blocks high
@@ -1204,6 +1217,7 @@ export class Game {
     if (this.vwar) this.vwar.dispose();
     if (this.paratroops) this.paratroops.dispose();
     if (this.camp) this.camp.dispose();
+    if (this.trucks) this.trucks.dispose();
     if (this.campaign) this.campaign.dispose();
     if (this.town) this.town.dispose();
     this.bubbles.dispose(); if (this.aimUse) this.aimUse.dispose();

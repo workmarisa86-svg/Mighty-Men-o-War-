@@ -100,7 +100,8 @@ export class TrainCamp {
     const drill = DRILLS[Math.floor(this.t / DRILL_SECS) % DRILLS.length];
     const beat = (Math.sin(this.t * Math.PI * 2 * (drill === 'pushup' ? 0.55 : 0.9)) + 1) / 2;
     for (const c of this.camps.values()) {
-      for (const m of c.men) this.drillPose(m, drill, beat, dt);
+      const sab = this.game.campaign && this.game.campaign.sabotaged(c.f);      // (a night raid spoiled its food: no drill, no practice)
+      for (const m of c.men) { if (sab) { m.rig.pose({ speed: 0 }, dt); m.rig.place(m.pos, m.yaw, m.pos.y); } else this.drillPose(m, drill, beat, dt); }
       // the sergeant: hands behind his back, now and then an arm up to call the count
       const S = c.sarge;
       S.rig.pose({ speed: 0 }, dt);
@@ -111,7 +112,7 @@ export class TrainCamp {
       // the range: each recruit takes his time, fires, and the hole shows on the paper
       for (const L of c.range) {
         L.fireT -= dt; L.firedT = Math.max(0, L.firedT - dt);
-        if (L.fireT <= 0) {
+        if (L.fireT <= 0 && !sab) {
           L.fireT = 2.2 + Math.random() * 2.5; L.firedT = 0.15;
           const a = Math.random() * Math.PI * 2, r = Math.pow(Math.random(), 0.8) * TARGET_R * 0.95;
           this.hole(L, Math.cos(a) * r, Math.sin(a) * r);

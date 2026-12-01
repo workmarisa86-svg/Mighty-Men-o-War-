@@ -13,6 +13,8 @@ import { DIFF } from './config.js';
 import { B } from './blocks.js';
 import { t } from './i18n.js';
 import { sfx } from './audio.js';
+import { titleKey } from './record.js';
+import { warDate } from './travel.js';
 
 const other = (side) => (side === 'allies' ? 'axis' : 'allies');
 
@@ -147,6 +149,7 @@ export class Campaign {
     g.stats.countries = (g.stats.countries || 0) + 1;
     g.hud.bigMessage(t('camp.conquered', { name: t('cname.' + id) }), t('camp.conqueredSub'));
     sfx.done();
+    setTimeout(() => { if (g.app.game === g) this.news(id); }, 3500);      // (the papers have it)
     this.checkEnd();
   }
   lose(id) {
@@ -254,8 +257,22 @@ export class Campaign {
   // Each HQ a side holds feeds its store (more HQs, more food) and trains
   // men for its country; fed recruits (food in the store) train twice as
   // fast. A country holds up to 30 men per HQ. The enemy's camps work the same way.
+  // night raids: an enemy HQ whose food store you spoiled trains no one (and sends no food) for a day
+  sabotaged(f) { const S = this.camp.sab || {}, u = S[this.id + ':' + f.id]; return !!u && u > (this.game.time || 0); }
+  sabotage(f) {
+    const g = this.game;
+    if (g.net && g.net.guest) { g.hud.toast(t('camp2.hostOnly')); return; }
+    if (!g.enemies.isNight() || g.dayOnly) { g.hud.toast(t('raid.night')); sfx.error(); return; }
+    if (this.sabotaged(f)) { g.hud.toast(t('raid.already')); return; }
+    const S = this.camp.sab || (this.camp.sab = {});
+    S[this.id + ':' + f.id] = (g.time || 0) + 1;
+    g.hud.bigMessage(t('raid.done', { name: f.name }), t('raid.doneSub'));
+    sfx.done();
+    if (g.record) g.record.add(30, t('rec.why.raid'));
+    g.enemies.hear(g.player.pos, 10);              // (a little noise: anyone close may come and look)
+  }
   hqsHeld(id, side) {
-    if (id === this.id && this.game.forts) return this.game.forts.list.filter((f) => f.owner === this.factionOf(side)).length;
+    if (id === this.id && this.game.forts) return this.game.forts.list.filter((f) => f.owner === this.factionOf(side) && !this.sabotaged(f)).length;
     const r = this.rec(id);
     return r.hq ? r.hq.filter((x) => x === side).length : r.owner === side ? COUNTRY[id].hqs : 0;
   }
@@ -310,12 +327,43 @@ export class Campaign {
     const own = g.forts.list.filter((f) => f.owner === faction);
     const p = g.player.pos;
     const f = own.sort((a, b) => Math.hypot(a.cx - p.x, a.cz - p.z) - Math.hypot(b.cx - p.x, b.cz - p.z))[0];
-    if (f) { E.garrison(f, faction, k); return k; }
-    if (faction !== 'ally' || !toPlayer) return 0;
-    // no HQ of yours here: they come to you and join your squad
-    const room2 = Math.max(0, 16 - E.followers().length), m = Math.min(k, room2);
-    for (let i = 0; i < m; i++) { const s = E.add('ally', 'rifleman', p.x + (Math.random() - 0.5) * 6, p.y, p.z + 2 + Math.random() * 3, E.psq, true); s.setRole('follow'); }
-    return m;
+    let m = 0;
+    if (faction === 'ally' && toPlayer) {
+      // men called from another country come straight to you and join your squad (up to 16)
+      m = Math.min(k, Math.max(0, 16 - E.followers().length));
+      for (let i = 0; i < m; i++) {
+        const a = Math.random() * Math.PI * 2, r = 4 + Math.random() * 3, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
+        const y = E.ground(x, z, p.y + 3) ?? p.y;
+        const s = E.add('ally', i === 0 ? 'gunner' : i % 4 === 3 ? 'grenadier' : 'rifleman', x, y, z, E.psq, true); s.setRole('follow');
+      }
+    }
+    if (k - m > 0 && f) E.garrison(f, faction, k - m);       // the rest join the HQ's garrison
+    return k - m > 0 && !f ? m : k;
+  }
+  // a newspaper front page when you take a country: your name, your rank, the country
+  news(id) {
+    const g = this.game, R = g.record;
+    const rank = R && R.war ? t(titleKey(R.title().id, true)) : '';
+    const name = ((g.settings && g.settings.netName) || '').trim() || t('news.noName');
+    const k = Math.floor(Math.random() * 4), country = t('cname.' + id);
+    const HEAD = ['news.h1', 'news.h2', 'news.h3', 'news.h4'], SUB = ['news.sub1', 'news.sub2', 'news.sub3', 'news.sub4'];
+    const head = t(HEAD[k], { rank, name, country }), sub = t(SUB[k], { rank, name, country, n: g.stats.enemies || 0, c: this.state.conquered });
+    (this.state.news || (this.state.news = [])).push({ id, head, time: g.time });
+    if (this.state.news.length > 20) this.state.news.shift();
+    const old = document.getElementById('newspaper'); if (old) old.remove();
+    const el = document.createElement('div'); el.id = 'newspaper';
+    el.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-2deg);z-index:40;width:min(560px,calc(100vw - 32px));background:#efe6cf;color:#1d1a14;padding:16px 20px 14px;box-shadow:0 10px 40px rgba(0,0,0,.6);font-family:Georgia,serif;border:1px solid #b8ab88;cursor:pointer';
+    const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    el.innerHTML = `<div style="text-align:center;border-bottom:3px double #1d1a14;padding-bottom:6px;margin-bottom:8px"><div style="font:900 30px/1 Georgia,serif;letter-spacing:2px">${esc(t('news.paper'))}</div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;margin-top:4px"><span>${esc(warDate ? warDate(g.time) : '')}</span><span>${esc(t('news.extra'))}</span></div></div>
+      <div style="font:900 26px/1.15 Georgia,serif;text-transform:uppercase;text-align:center;margin:6px 0 10px">${esc(head)}</div>
+      <div style="font-size:15px;line-height:1.45;column-count:2;column-gap:18px;text-align:justify">${esc(sub)}</div>
+      <div style="text-align:center;font-size:12px;margin-top:10px;opacity:.7">${esc(t('news.close'))}</div>`;
+    const close = () => el.remove();
+    el.addEventListener('click', close); el.addEventListener('touchstart', (e) => { e.preventDefault(); close(); }, { passive: false });
+    document.body.appendChild(el);
+    sfx.done && sfx.done();
+    setTimeout(close, 14000);
   }
   // call men from another country of yours to this one (the world map)
   callMen(from, n) {

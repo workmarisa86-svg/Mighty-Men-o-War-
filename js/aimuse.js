@@ -57,7 +57,11 @@ export class AimUse {
     if (crater0) return { a: 'fill', hit, crater: crater0 };
     if (!hit) return null;
     if (hit.id === B.CAMPFIRE) return { a: 'craft', hit };
-    if (hit.id === B.SUPPLY) return { a: g.cabin.isChest(hit.x, hit.y, hit.z) ? 'chest' : 'rations', hit };
+    if (hit.id === B.SUPPLY) {
+      // War, at night: an enemy HQ's food store can be sabotaged (campaign.js)
+      if (g.campaign && g.forts) { const f = g.forts.fortAt({ x: hit.x + 0.5, y: hit.y + 0.5, z: hit.z + 0.5 }); if (f && f.owner === 'enemy') return { a: 'sabotage', hit, fort: f }; }
+      return { a: g.cabin.isChest(hit.x, hit.y, hit.z) ? 'chest' : 'rations', hit };
+    }
     if (hit.id === B.LADDER) return { a: hit.y < g.player.pos.y - 0.6 ? 'climbDown' : 'climb', hit };
     if (hit.id === B.MEDICAL) return { a: 'heal', hit };
     if (hit.id === B.ARMORY) return { a: 'armory', hit };
@@ -88,6 +92,7 @@ export class AimUse {
     if (T.run) T.run();                                      // Town Life targets
     else if (T.a === 'craft') g.app.openPanel('craft');
     else if (T.a === 'rations' || T.a === 'chest') g.useSupply(T.hit);
+    else if (T.a === 'sabotage') g.campaign.sabotage(T.fort);
     else if (T.a === 'climb') this.climb(T.hit);
     else if (T.a === 'climbDown') this.climbDown(T.hit);
     else if (T.a === 'heal' || T.a === 'armory' || T.a === 'worldmap') this.room(T);
