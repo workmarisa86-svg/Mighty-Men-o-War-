@@ -967,8 +967,7 @@ export class Game {
     if (this.cabin.isChest(hit.x, hit.y, hit.z)) { this.app.openPanel('chest'); return true; }
     const f = this.forts.fortAt(new THREE.Vector3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5));
     if (!f || f.owner !== 'ally') { this.hud.toast(t('fort.notYours')); sfx.error(); return true; }
-    if (this.supplyT > 0) { this.hud.toast(t('fort.rationsWait')); return true; }
-    this.supplyT = 8;                  // the HQ's food storeroom never runs out
+    this.supplyT = 0;                  // the HQ's food storeroom never runs out (and never makes you wait)
     this.give('meat_cooked', 2);
     this.player.hunger = 100;
     sfx.done();

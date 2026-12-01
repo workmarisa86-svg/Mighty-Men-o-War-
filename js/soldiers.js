@@ -156,6 +156,9 @@ export class Enemies {
     this.tracerI = 0;
     this.psq = this.newSquad(game.player.pos, 'ally');   // the player's own squad
     this.psq.player = true;
+    // online, in a friend's battle: their soldiers are shown here (net.js), none of your own
+    this.proxy = !!(game.net && game.net.guest);
+    if (this.proxy) { this.bodies = []; this.byNet = new Map(); this.netSq = { ally: this.newSquad(game.player.pos, 'ally'), enemy: this.newSquad(game.player.pos, 'enemy') }; return; }
     if (!this.enabled) return;
     // the campaign or a battle decides how many are in the field here
     const plan = game.campaign ? game.campaign.plan(saved.followers) : game.battle ? game.battle.plan() : null;
@@ -464,6 +467,8 @@ export class Enemies {
     const g = this.game;
     if (s.faction === 'enemy' && !(g.dead || g.dying)) out.push({ kind: 'player', pos: g.player.pos, ref: null });
     for (const o of this.list) if (o.alive && !o.surrender && o.faction !== s.faction) out.push({ kind: 'soldier', pos: o.pos, ref: o });
+    // online: the other players on the other team
+    if (g.net) for (const o of g.net.warTargets()) if (o.team !== s.faction) out.push({ kind: 'remote', pos: o.pos, ref: o, id: o.id });
     if (s.faction === 'ally' && this.tank && this.tank.alive) out.push({ kind: 'tank', pos: this.tank.pos, ref: this.tank });
     // your squad helps you with wild animals: a bear or wolves coming at you (or at them)
     if (s.faction === 'ally' && PSQ.has(s.role) && g.animals) {
@@ -938,6 +943,7 @@ export class Enemies {
   // -------------------------------------------------------------- update
   update(dt) {
     if (!this.enabled) return;
+    if (this.proxy) { this.updateProxies(dt); return; }
     this.frame = (this.frame || 0) + 1;
     const g = this.game;
     this.dispatch(dt);
@@ -1816,6 +1822,7 @@ export class Enemies {
   hitTarget(s, tgt, dmg) {
     const g = this.game;
     if (tgt.kind === 'player') g.damage(dmg * DMG[this.diff], 'combat', s.pos);
+    else if (tgt.kind === 'remote') g.net.hurtPlayer(tgt.id, dmg * DMG[this.diff], 'combat', s.pos, s.name);
     else if (tgt.kind === 'soldier') this.hurt(tgt.ref, dmg, { by: s.faction });
     else if (tgt.kind === 'tank' || tgt.kind === 'animal') tgt.ref.hurt(dmg, false);
   }
@@ -2045,7 +2052,7 @@ export class Enemies {
   shoot(s, dist) {
     const g = this.game, pl = g.player, tgt = s.target;
     if (!tgt) return;
-    s.ammo--; s.fired = true;
+    s.ammo--; s.fired = true; s.firedAt = performance.now();
     const muzzle = s.rig.muzzle(new THREE.Vector3());
     if (!isFinite(muzzle.x) || muzzle.distanceTo(s.pos) > 3) muzzle.set(s.pos.x - Math.sin(s.yaw) * 0.6, s.pos.y + 1.45, s.pos.z - Math.cos(s.yaw) * 0.6);
     const target = tgt.kind === 'player' ? new THREE.Vector3(pl.pos.x, pl.pos.y + (pl.crouch ? 0.9 : 1.2), pl.pos.z)
@@ -2071,6 +2078,7 @@ export class Enemies {
     } else if (Math.random() < p) {
       end = target;
       if (tgt.kind === 'player') g.damage(s.T.dmg * DMG[this.diff], 'combat', s.pos);
+      else if (tgt.kind === 'remote') g.net.hurtPlayer(tgt.id, s.T.dmg * DMG[this.diff], 'combat', s.pos, s.name);      // (a friend, in their game)
       else if (tgt.kind === 'soldier') this.hurt(tgt.ref, s.T.dmg * (s.faction === 'enemy' ? DMG[this.diff] : 1.6), { by: s.faction });
       else tgt.ref.hurt(s.T.dmg * 1.6, false);
     } else {
@@ -2231,6 +2239,7 @@ export class Enemies {
 
   // A fort changed hands: attackers inside become its new garrison.
   fortChanged(f, prev, owner) {
+    if (this.proxy) return;                    // (a friend's battle: their soldiers change sides there)
     const F = this.game.forts;
     for (const s of this.list.slice()) {
       if (!s.alive) continue;
@@ -2259,6 +2268,66 @@ export class Enemies {
     });
   }
 
+  // ---- online --------------------------------------------------------------------------
+  // (host) the soldiers near a friend, for their game
+  netList(pos, R) {
+    const out = [], types = Object.keys(SOLDIER_TYPES), now = performance.now(), r = (x) => Math.round(x * 100) / 100;
+    for (const s of this.list) {
+      if (Math.hypot(s.pos.x - pos.x, s.pos.z - pos.z) > R) continue;
+      if (!s.netId) s.netId = this.netSeq = (this.netSeq || 0) + 1;
+      out.push([s.netId, types.indexOf(s.type), s.faction === 'ally' ? 0 : 1, r(s.pos.x), r(s.pos.y), r(s.pos.z), r(s.yaw), s.alive ? 1 : 0, s.crouch ? 1 : 0,
+        now - (s.firedAt || 0) < 160 ? 1 : 0, r(s.speed || 0), s.weapon || '', r(s.deadT || 0), s.target ? 1 : 0, s.surrender ? 1 : 0]);
+    }
+    return out;
+  }
+  byNetId(id) { return this.list.find((s) => s.netId === id); }
+  // (guest) the host's soldiers as they are now; flip: you are on the host's other team
+  netSoldiers(list, flip) {
+    const types = Object.keys(SOLDIER_TYPES), seen = new Set();
+    for (const [id, ti, f, x, y, z, yaw, alive, crouch, fired, spd, weapon, deadT, aim, surr] of list) {
+      seen.add(id);
+      let s = this.byNet.get(id);
+      const faction = (f === 0) !== !!flip ? 'ally' : 'enemy';
+      if (!s) {
+        const type = types[ti] || 'rifleman';
+        s = this.add(faction, type, x, y, z, this.netSq[faction], true);
+        s.netId = id; s.yaw = yaw; this.byNet.set(id, s);
+      }
+      if ((weapon || null) !== s.weapon) s.arm(weapon || null);
+      s.net = { x, y, z, yaw, spd, aim: !!aim };
+      s.crouch = !!crouch; s.surrender = !!surr;
+      if (fired && !s.netFired) { s.netFired = true; s.fired = true; s.netShot = true; } else if (!fired) s.netFired = false;
+      if (!alive && s.alive) { s.alive = false; s.deadT = deadT; s.fallDir = 1; if (s.mark) s.mark.visible = false; }
+    }
+    for (const [id, s] of this.byNet) if (!seen.has(id)) { this.byNet.delete(id); this.remove(s); }
+  }
+  updateProxies(dt) {
+    const g = this.game, k = Math.min(1, dt * 10);
+    for (const s of this.list.slice()) {
+      const N = s.net;
+      if (N && s.alive) {
+        if (Math.hypot(N.x - s.pos.x, N.z - s.pos.z) > 8) s.pos.set(N.x, N.y, N.z);
+        else { s.pos.x += (N.x - s.pos.x) * k; s.pos.y += (N.y - s.pos.y) * k; s.pos.z += (N.z - s.pos.z) * k; }
+        let dy = N.yaw - s.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); s.yaw += dy * k;
+        s.speed = N.spd;
+        // aiming: a point straight ahead (the pose raises the gun)
+        s.target = N.aim ? { kind: 'soldier', pos: new THREE.Vector3(s.pos.x - Math.sin(s.yaw) * 20, s.pos.y, s.pos.z - Math.cos(s.yaw) * 20) } : null;
+      } else if (!s.alive) s.deadT += dt;
+      if (s.netShot) {
+        // their shot: the sound, the flash and a tracer straight ahead
+        s.netShot = false;
+        const mz = s.rig.muzzle(new THREE.Vector3());
+        if (isFinite(mz.x) && mz.distanceTo(s.pos) < 3) {
+          const end = mz.clone().add(new THREE.Vector3(-Math.sin(s.yaw) * 40, 0, -Math.cos(s.yaw) * 40));
+          this.tracer(mz, end, s.faction === 'enemy' ? 0xff7a40 : 0xd8f0c8);
+          sfx.shot(s.T.sound, Math.max(0, 1 - g.camera.position.distanceTo(mz) / 110) * 0.8);
+        }
+      }
+      this.animate(s, dt);
+      s.fired = false;
+    }
+    for (const tr of this.tracers) if (tr.t > 0) { tr.t -= dt; tr.l.material.opacity = Math.max(0, tr.t / 0.08) * 0.8; if (tr.t <= 0) tr.l.visible = false; }
+  }
   remove(s) {
     s.rig.dispose();
     if (s.mark) s.mark.material.dispose();

@@ -142,12 +142,14 @@ class App {
   }
 
   // Online (Siege): you host your Siege (a code for your friends), or join a friend's with theirs
-  async hostOnline({ name, pvp }) {
+  // (War: a new battle world made for playing together, co-op or versus; never a saved campaign)
+  async hostOnline({ name, pvp, mode = 'siege', coop = true, battle = null, side = 'allies' }) {
     if (this.net) { this.net.close(); this.net = null; }
     const net = new Net(this);
-    const code = await net.startHost({ name, pvp });
+    const code = await net.startHost({ name, pvp, mode, coop });
     this.net = net;
-    this.startSiege(false);
+    if (mode === 'war') await this.newGame({ side, difficulty: 'medium', name: 'Online', gameType: 'battle', battle });
+    else this.startSiege(false);
     return code;
   }
   async joinOnline({ name, code }) {
@@ -156,6 +158,15 @@ class App {
     try {
       const m = await net.startJoin({ name, code });
       this.net = net;
+      if (m.mode === 'war') {
+        // a friend's battle: the same world, on your team's side
+        await loadWar();
+        stopFolk();
+        const other = (s) => (s === 'axis' ? 'allies' : 'axis'), side = m.team === 'enemy' ? other(m.cfg.side) : m.cfg.side, now = Date.now();
+        await this.startGame({ v: SAVE_FORMAT, id: 'battle', name: 'Online', created: now, updated: now, followers: 0, cfg: Object.assign({}, m.cfg, { side }), edits: m.edits,
+          player: { x: m.spawn.x, y: m.spawn.y, z: m.spawn.z, yaw: 0, pitch: 0, health: 100, hunger: 100 } });
+        return;
+      }
       const cfg = { mode: 'town', sub: 'town', siege: true, difficulty: 'medium', timeMode: 'cycle', gameType: 'open', size: TOWN_SIZE, seed: m.save.seed };
       this.townRebuilt = false; this.townRestored = false;
       stopFolk();

@@ -98,7 +98,9 @@ export function installWarUI(UI) {
     const stock = [['rifle', 1], ['smg', 1], ['pistol', 1], ['spistol', 1], ['sniper', 1], ['grenade', 4], ['smoke', 2], ['tnt', 3], ['helmet', 1], ['vest', 1]];
     const rows = stock.map(([id, k]) => `<div class="shop-row"><span>${t('item.' + id)} ×${k}</span><b>${g.count(id)}</b>
       <button class="btn small primary" data-take="${id}" data-k="${k}">${t('hq.take')}</button></div>`).join('');
-    const panel = this.panel(t('hq.armory'), `<p class="muted small">${t('hq.armoryNote')}</p><div class="shop">${rows}</div>`, { wide: true, onBack: () => this.app.closePanel() });
+    const panel = this.panel(t('hq.armory'), `<p class="muted small">${t('hq.armoryNote')}</p><div class="menu"><button class="btn primary" id="rearm">${t('hq.rearm')}</button></div><div class="shop">${rows}</div>`, { wide: true, onBack: () => this.app.closePanel() });
+    // Re-arm: everything at once, up to what you can carry (after a death, one tap)
+    panel.querySelector('#rearm').onclick = () => { for (const [id, k] of stock) { const cap = { grenade: 8, smoke: 4, tnt: 6 }[id] || 1; if (g.count(id) < cap) g.give(id, Math.min(k, cap - g.count(id)), true); } g.hud.dirtyHotbar = true; sfx.done(); this.show('armory'); };
     panel.querySelectorAll('[data-take]').forEach((b) => b.onclick = () => {
       const id = b.dataset.take, k = +b.dataset.k;
       const cap = { grenade: 8, smoke: 4, tnt: 6 }[id] || 1;

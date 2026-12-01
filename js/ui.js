@@ -12,6 +12,7 @@ import { MANUAL, MANUAL_CATS, MANUAL_DEVICE } from './manual.js';
 import { getDevice } from './i18n.js';
 import { POWERS, POWER_IDS } from './powers.js';
 import { MEDALS, TIER, titleOf, needFor, TITLES } from './record.js';
+import { BATTLES } from './countries.js';
 import { SIDE_NATIONS, flagURL } from './nations.js';
 import { loadStats, resetStats, bestMedal } from './stats.js';
 import { OWNER_COLORS } from './minimap.js';
@@ -102,14 +103,24 @@ export class UI {
     this.bindSpeaker();
   }
   // Online (Siege): host your Siege and share the code, or join a friend's with theirs
-  r_online({ msg = '', pvp = false, busy = false } = {}) {
+  r_online({ msg = '', pvp = false, busy = false, mode = 'siege', battle = null, side = 'allies', coop = true } = {}) {
     const s = this.app.settings, name = s.netName || '';
-    this.root.innerHTML = `<div class="panel narrow"><h2>${t('net.title')}</h2>
+    const seg = (id, opts, cur) => `<div class="seg" id="${id}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(cur) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    const bat = battle || BATTLES[0].id;
+    // Siege: your Siege (or a new one). War: a new battle world for playing together, co-op or versus
+    const hostOpts = mode === 'war'
+      ? `<p class="muted small">${t('net.warNote')}</p>
+         <p class="label">${t('net.battle')}</p><select id="nbattle">${BATTLES.map((b) => `<option value="${b.id}" ${b.id === bat ? 'selected' : ''}>${esc(t('battle.' + b.id))}</option>`).join('')}</select>
+         <p class="label">${t('net.yourSide')}</p>${seg('nside', [['allies', t('side.allies')], ['axis', t('side.axis')]], side)}
+         ${seg('ncoop', [['1', t('net.coop')], ['0', t('net.versus')]], coop ? '1' : '0')}
+         <p class="muted small">${t(coop ? 'net.coopNote' : 'net.versusNote')}</p>`
+      : `<p class="muted small">${t(hasSiege() ? 'net.hostSaved' : 'net.hostNew')}</p>${seg('npvp', [['0', t('net.pvpOff')], ['1', t('net.pvpOn')]], pvp ? '1' : '0')}`;
+    this.root.innerHTML = `<div class="panel narrow"><h2>${t('net.titleAll')}</h2>
       <p class="muted small">${t('net.intro')}</p>
       <p class="label">${t('net.name')}</p><input id="nname" maxlength="16" value="${esc(name)}" placeholder="${t('net.namePh')}">
       <h3>${t('net.hostTitle')}</h3>
-      <p class="muted small">${t(hasSiege() ? 'net.hostSaved' : 'net.hostNew')}</p>
-      <div class="seg" id="npvp"><button data-v="0" class="${pvp ? '' : 'on'}">${t('net.pvpOff')}</button><button data-v="1" class="${pvp ? 'on' : ''}">${t('net.pvpOn')}</button></div>
+      ${seg('nmode', [['siege', t('net.modeSiege')], ['war', t('net.modeWar')]], mode)}
+      ${hostOpts}
       <div class="menu"><button class="btn primary" id="nhost" ${busy ? 'disabled' : ''}>${t('net.host')}</button></div>
       <h3>${t('net.joinTitle')}</h3>
       <input id="ncode" maxlength="12" placeholder="WOLF-42" autocapitalize="characters" autocomplete="off">
@@ -117,15 +128,23 @@ export class UI {
       <p class="netmsg" id="nmsg">${esc(msg)}</p>
       <div class="menu"><button class="btn ghost" id="nback">${t('menu.back')}</button></div></div>`;
     const $ = (q) => this.root.querySelector(q);
-    let pv = pvp;
-    this.root.querySelectorAll('#npvp button').forEach((b) => b.onclick = () => { pv = b.dataset.v === '1'; this.root.querySelectorAll('#npvp button').forEach((x) => x.classList.toggle('on', x === b)); });
+    const st = { mode, pvp, battle: bat, side, coop };
+    const keep = () => { if ($('#nbattle')) st.battle = $('#nbattle').value; };
+    const bind = (id, fn) => this.root.querySelectorAll('#' + id + ' button').forEach((b) => b.onclick = () => { this.root.querySelectorAll('#' + id + ' button').forEach((x) => x.classList.toggle('on', x === b)); fn(b.dataset.v); });
+    bind('nmode', (v) => { keep(); s.netName = $('#nname').value.trim().slice(0, 16); this.show('online', Object.assign({}, st, { mode: v })); });
+    bind('npvp', (v) => { st.pvp = v === '1'; });
+    bind('nside', (v) => { st.side = v; });
+    bind('ncoop', (v) => { keep(); s.netName = $('#nname').value.trim().slice(0, 16); this.show('online', Object.assign({}, st, { coop: v === '1' })); });
     const who = () => { const n = $('#nname').value.trim().slice(0, 16) || t('net.player'); s.netName = n; this.app.applySettings(); return n; };
     const fail = (e) => {
       const m = String((e && e.message) || 'error'), [kind, why] = m.split(':');
       const key = ['nocode', 'version', 'full', 'timeout', 'load', 'server', 'link'].includes(kind) ? kind : 'error';
-      this.show('online', { pvp: pv, msg: t('net.err.' + key) + (why ? ` (${why})` : '') });
+      this.show('online', Object.assign({}, st, { msg: t('net.err.' + key) + (why ? ` (${why})` : '') }));
     };
-    $('#nhost').onclick = () => { const name = who(); $('#nmsg').textContent = t('net.connecting'); $('#nhost').disabled = $('#njoin').disabled = true; this.app.hostOnline({ name, pvp: pv }).catch(fail); };
+    $('#nhost').onclick = () => {
+      keep(); const name = who(); $('#nmsg').textContent = t('net.connecting'); $('#nhost').disabled = $('#njoin').disabled = true;
+      this.app.hostOnline({ name, pvp: st.pvp, mode: st.mode, coop: st.coop, battle: st.battle, side: st.side }).catch(fail);
+    };
     $('#njoin').onclick = () => {
       const code = $('#ncode').value.trim();
       if (!/^[A-Za-z]+-?\d+$/.test(code)) { $('#nmsg').textContent = t('net.err.badcode'); return; }

@@ -50,6 +50,7 @@ export class Battle {
   update(dt) {
     if (this.done) return;
     const g = this.game, E = g.enemies;
+    if (g.net && g.net.guest) return;              // (online: the host's game runs the battle; the clock comes from there)
     this.t += dt;
     if (this.role === 'attack') {
       const taken = g.forts.list.filter((f) => f.owner === 'ally').length;
@@ -75,11 +76,17 @@ export class Battle {
     if (this.t >= this.len) this.end(true);
   }
   timeLeft() { return Math.max(0, this.len - this.t); }
-  playerDied() { if (!this.done) this.end(false); }
+  playerDied() {
+    const g = this.game;
+    // online: no end for a death. Your guns are gone (the armory at your HQ has more) and you come back at your side's HQ
+    if (g.net) { g.net.warDied(); return; }
+    if (!this.done) this.end(false);
+  }
   end(win) {
     if (this.done) return;
     this.done = true;
     const g = this.game;
+    if (g.net && g.net.host) g.net.toAll({ t: 'wend', allyWin: !!win });       // (online: the battle is over for everyone)
     if (win) { markDone(this.b.id); g.stats.battles = (g.stats.battles || 0) + 1; }
     g.flushStats();
     sfx[win ? 'done' : 'warn']();

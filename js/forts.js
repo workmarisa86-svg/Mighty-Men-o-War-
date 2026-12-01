@@ -432,6 +432,7 @@ export class Forts {
 
   checkCapture(f) {
     const g = this.game;
+    if (g.net && g.net.guest) return;              // (online: the host's game decides who holds a fort)
     const inside = { ally: 0, enemy: 0 };
     const defenders = [];
     for (const s of g.enemies.list) {
@@ -440,6 +441,7 @@ export class Forts {
       if (s.faction === f.owner) defenders.push(s);
     }
     if (!g.dead && this.inside(f, g.player.pos)) inside.ally++;
+    if (g.net) for (const o of g.net.warTargets()) if (this.inside(f, o.pos)) inside[o.team]++;      // (online: the other players count too)
     if (f.owner === 'none') {
       const who = inside.ally && !inside.enemy ? 'ally' : inside.enemy && !inside.ally ? 'enemy' : null;
       if (who) this.setOwner(f, who);
@@ -452,13 +454,23 @@ export class Forts {
     }
     // surrender: officer down, or outnumbered with the door blown open
     const nearAttackers = (other === 'ally' && !g.dead && Math.hypot(g.player.pos.x - f.center.x, g.player.pos.z - f.center.z) < FORT_HALF + 8 ? 1 : 0) +
-      g.enemies.list.filter((s) => s.alive && !s.surrender && s.faction === other && Math.hypot(s.pos.x - f.center.x, s.pos.z - f.center.z) < FORT_HALF + 8).length;
+      g.enemies.list.filter((s) => s.alive && !s.surrender && s.faction === other && Math.hypot(s.pos.x - f.center.x, s.pos.z - f.center.z) < FORT_HALF + 8).length +
+      (g.net ? g.net.warTargets().filter((o) => o.team === other && Math.hypot(o.pos.x - f.center.x, o.pos.z - f.center.z) < FORT_HALF + 8).length : 0);
     if ((f.officerDead && nearAttackers > 0) || (f.blown && nearAttackers > defenders.length)) {
       for (const s of defenders) g.enemies.surrender(s, f);
       g.hud.toast(t('fort.surrender', { name: f.name }));
     }
   }
 
+  // (guest) who holds each fort, from the host's game (flip: you are on the host's other team)
+  netOwners(owners, flip) {
+    this.list.forEach((f, i) => {
+      let o = owners[i];
+      if (!o) return;
+      if (flip && o !== 'none') o = o === 'ally' ? 'enemy' : 'ally';
+      if (f.owner !== o) this.setOwner(f, o);
+    });
+  }
   toSave() { return this.list.map((f) => ({ id: f.id, owner: f.owner, charges: f.charges, blown: f.blown })); }
   dispose() { for (const f of this.list) this.scene.remove(f.decor); this.lights.forEach((l) => this.scene.remove(l)); }
 }
