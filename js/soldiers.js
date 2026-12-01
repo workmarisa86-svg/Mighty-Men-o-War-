@@ -1764,11 +1764,11 @@ export class Enemies {
         s.noiseT = 3;
         if (g.bubbles) g.bubbles.say(s, t('call.distract'), { name: s.name, kind: 'ally', silent: true });
         sfx.shot('rifle', Math.max(0.1, 1 - s.pos.distanceTo(pl.pos) / 60) * 0.6);
-        for (const o of this.list) if (o.alive && o.faction === 'enemy' && o.pos.distanceTo(s.pos) < 32) { if (o.inSquad || o.squad && !o.squad.garrison && o.role === 'squad') this.alertSquad(o.squad, s.pos); else this.alarm(o, s.pos); }
+        for (const o of this.list) if (o.alive && o.faction !== s.faction && o.pos.distanceTo(s.pos) < 32) { if (o.inSquad || o.squad && !o.squad.garrison && o.role === 'squad') this.alertSquad(o.squad, s.pos); else this.alarm(o, s.pos); }
       }
       P.crouch = false;
       if (s.distractT > 12 || s.hurtT < 0.5) {
-        const foe = this.list.filter((o) => o.alive && o.faction === 'enemy').sort((a, b) => a.pos.distanceTo(s.pos) - b.pos.distanceTo(s.pos))[0];
+        const foe = this.list.filter((o) => o.alive && o.faction !== s.faction).sort((a, b) => a.pos.distanceTo(s.pos) - b.pos.distanceTo(s.pos))[0];
         s.setRole('cover'); s.anchor = s.pos.clone(); s.threat = foe ? foe.pos.clone() : this.aheadOfPlayer(25);
         this.callout(s, 'ackCover');
       }
@@ -1776,7 +1776,7 @@ export class Enemies {
     }
     if (role === 'defend') {
       let f = s.defendFort;
-      if (!f || f.owner !== 'ally') f = s.defendFort = g.forts.nearest(s.pos, 'ally');
+      if (!f || f.owner !== s.faction) f = s.defendFort = g.forts.nearest(s.pos, s.faction);
       if (!f) { s.setRole('hold'); s.holdPos = s.pos.clone(); return; }
       if (!g.forts.inside(f, s.pos)) { P.goal = f.doorIn; P.speed = 4.4; if (tgt) P.face = tgt.pos; return; }
       // patrol the fort between its posts
@@ -1789,7 +1789,7 @@ export class Enemies {
     }
     if (role === 'attack') {
       const f = s.attackFort;
-      if (!f || f.owner === 'ally') { if (f) { s.setRole('defend'); s.defendFort = f; } else s.setRole('follow'); return; }
+      if (!f || f.owner === s.faction) { if (f) { s.setRole('defend'); s.defendFort = f; } else s.setRole('follow'); return; }      // (taken: theirs to hold; a friend's men in Versus are the host's 'enemy' side)
       const asq = s.leaderId && s.squad ? s.squad : this.psq;
       const i = asq.members.filter((m) => m.role === 'attack').indexOf(s);
       if (!f.blown && !f.doorOpen) {

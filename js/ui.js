@@ -11,6 +11,8 @@ import { sfx } from './audio.js';
 import { MANUAL, MANUAL_CATS, MANUAL_DEVICE } from './manual.js';
 import { getDevice } from './i18n.js';
 import { POWERS, POWER_IDS } from './powers.js';
+// online join codes: four capital letters (net.js makes them)
+const cleanCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z]/g, '');
 import { TIER, needFor, titleKey } from './record.js';
 import { BATTLES } from './countries.js';
 import { SIDE_NATIONS, flagURL } from './nations.js';
@@ -124,7 +126,7 @@ export class UI {
       ${hostOpts}
       <div class="menu"><button class="btn primary" id="nhost" ${busy ? 'disabled' : ''}>${t('net.host')}</button></div>
       <h3>${t('net.joinTitle')}</h3>
-      <input id="ncode" maxlength="12" placeholder="WOLF-42" autocapitalize="characters" autocomplete="off">
+      <input id="ncode" maxlength="6" placeholder="KQRT" autocapitalize="characters" autocomplete="off">
       <div class="menu"><button class="btn primary" id="njoin" ${busy ? 'disabled' : ''}>${t('net.join')}</button></div>
       <p class="netmsg" id="nmsg">${esc(msg)}</p>
       <div class="menu"><button class="btn ghost" id="nback">${t('menu.back')}</button></div></div>`;
@@ -153,9 +155,9 @@ export class UI {
     };
     $('#njoin').onclick = () => {
       const code = $('#ncode').value.trim();
-      if (!/^[A-Za-z]+-?\d+$/.test(code)) { $('#nmsg').textContent = t('net.err.badcode'); return; }
+      if (!/^[A-Z]{4}$/.test(cleanCode(code))) { $('#nmsg').textContent = t('net.err.badcode'); return; }
       const name = who(); $('#nmsg').textContent = t('net.joining'); $('#nhost').disabled = $('#njoin').disabled = true;
-      this.app.joinOnline({ name, code: code.includes('-') ? code : code.replace(/(\d+)$/, '-$1') }).catch(fail);
+      this.app.joinOnline({ name, code: cleanCode(code) }).catch(fail);
     };
     $('#nback').onclick = () => this.show('start');
   }
@@ -191,7 +193,7 @@ export class UI {
     $('#vyes').onclick = () => {
       const name = $('#vname').value.trim().slice(0, 16) || t('net.player'); s.netName = name; this.app.applySettings();
       $('#vmsg').textContent = t('net.joining'); $('#vyes').disabled = true;
-      this.app.joinOnline({ name, code: code.includes('-') ? code : code.replace(/(\d+)$/, '-$1') }).catch((e) => {
+      this.app.joinOnline({ name, code: cleanCode(code) }).catch((e) => {
         const m = String((e && e.message) || 'error'), [kind, why] = m.split(':');
         const key = ['nocode', 'version', 'full', 'timeout', 'load', 'server', 'link'].includes(kind) ? kind : 'error';
         this.show('online', { msg: t('net.err.' + key) + (why ? ` (${why})` : '') });

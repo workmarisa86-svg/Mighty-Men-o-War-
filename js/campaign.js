@@ -259,9 +259,15 @@ export class Campaign {
   // fast. A country holds up to 30 men per HQ. The enemy's camps work the same way.
   // night raids: an enemy HQ whose food store you spoiled trains no one (and sends no food) for a day
   sabotaged(f) { const S = this.camp.sab || {}, u = S[this.id + ':' + f.id]; return !!u && u > (this.game.time || 0); }
+  // (host) a friend's camp: what their side has here (net.js 'campQ')
+  campInfo(side, pid) {
+    const K = this.camp, here = this.id, E = this.game.enemies;
+    return { side, food: Math.floor(K.food[side] || 0), hq: this.hqsHeld(here, side), men: this.here.gar[side] || 0, rate: this.trainRate(here, side), prog: ((K.prog[here] || {})[side]) || 0, trained: K.trained[side] || 0,
+      squad: E.list.filter((s) => s.alive && s.leaderId === pid).map((s) => { if (!s.netId) s.netId = E.netSeq = (E.netSeq || 0) + 1; return [s.netId, s.name, s.vet || 0]; }) };
+  }
   sabotage(f) {
     const g = this.game;
-    if (g.net && g.net.guest) { g.hud.toast(t('camp2.hostOnly')); return; }
+    if (g.net && g.net.guest) { const i = g.forts.list.indexOf(f); if (!g.enemies.isNight()) { g.hud.toast(t('raid.night')); sfx.error(); return; } g.net.send({ t: 'raid', fort: i }); return; }
     if (!g.enemies.isNight() || g.dayOnly) { g.hud.toast(t('raid.night')); sfx.error(); return; }
     if (this.sabotaged(f)) { g.hud.toast(t('raid.already')); return; }
     const S = this.camp.sab || (this.camp.sab = {});
@@ -280,7 +286,9 @@ export class Campaign {
     const h = this.hqsHeld(id, side), C = this.camp;
     if (!h || (this.rec(id).gar[side] || 0) >= h * CAMP.cap) return 0;
     // (the enemy's camps train slower on easier levels)
-    const foeMul = side === this.side ? 1 : ({ beginner: 0.25, easy: 0.35, medium: 0.5, hard: 0.75, impossible: 1 }[this.cfg.difficulty] || 0.5);
+    // (online Versus: the other side is a friend's, and trains just as fast)
+    const net = this.game.net, versus = net && net.host && !net.coop;
+    const foeMul = side === this.side || versus ? 1 : ({ beginner: 0.25, easy: 0.35, medium: 0.5, hard: 0.75, impossible: 1 }[this.cfg.difficulty] || 0.5);
     return h / CAMP.secs * (C.food[side] >= 1 ? CAMP.fed : 1) * foeMul;           // men per second
   }
   train(dt) {

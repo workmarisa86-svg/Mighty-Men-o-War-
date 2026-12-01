@@ -38,7 +38,7 @@ class App {
     // an invite link (?join=CODE&from=Name): straight to "Ana invites you", no code to type
     try {
       const q = new URLSearchParams(location.search), code = q.get('join'), from = (q.get('from') || '').slice(0, 16);
-      if (code && /^[A-Za-z]+-?\d+$/.test(code)) {
+      if (code && /^[A-Za-z]{4}$/.test(code)) {
         q.delete('join'); q.delete('from');
         history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : ''));         // (a reload doesn't ask again)
         this.ui.show('netinvited', { code: code.toUpperCase(), from });
@@ -204,6 +204,18 @@ class App {
     if (a.chute && g2.paratroops && net.team === 'ally') g2.paratroops.playerJump(at.x, at.z);
     else if (net.team === 'ally') net.placeSafe(at);
     else net.snapT = 60;                          // (versus, the other side: your own HQ)
+  }
+  // (a friend) the host left and you stayed: this country becomes your own War, offline
+  async netStay() {
+    const g = this.game;
+    if (!g) { this.stopOnline(); return; }
+    const s = g.toSave(), now = Date.now();
+    Object.assign(s, { id: 'w' + now.toString(36), name: t('net.keptWar', { name: t('cname.' + g.cfg.country) }), created: now, updated: now, followers: 0, vets: [] });
+    this.stopOnline();
+    g.dispose(); this.game = null;
+    document.body.classList.remove('ingame'); this.input.enabled = false; this.input.exitLock(); this.ui.hide();
+    await this.startGame(s);
+    if (this.game) this.game.hud.toast(t('net.stayed'));
   }
   stopOnline() { if (this.net) { this.net.close(); this.net = null; } }
 
