@@ -21,6 +21,7 @@ import { sfx } from './audio.js';
 import { ITEMS } from './items.js';
 import { saveSiege } from './storage.js';
 import { titleOf } from './record.js';
+import { WEAPON_IDS } from './items.js';
 
 const PREFIX = 'mmow-siege-';
 const WORDS = ['WOLF', 'BEAR', 'COLT', 'HAWK', 'MULE', 'DUST', 'GOLD', 'IRON', 'RUST', 'SAGE', 'MESA', 'FORT', 'DEER', 'LARK', 'CROW', 'PINE', 'BULL', 'FOX'];
@@ -28,6 +29,8 @@ const SEND_HZ = 12, MEN_HZ = 8, AN_HZ = 5, AN_RANGE = 140, PIECE = 60000, MAX_PL
 const HIDES = ['hide', 'wolf_hide', 'bear_hide'];
 // player against player: how much each weapon takes (of 100; a bar is 10). Head shots count the same.
 const PVP = { revolver: 5, lever: 10, sniper: 15, knife: 10, tknife: 10 };
+// War, player against player (versus): a little gentler than against soldiers
+const PVP_WAR = { pistol: 15, spistol: 12, rifle: 34, sniper: 50, smg: 9, knife: 20, tknife: 20 };
 // what a fallen player leaves in their bag: food, skins and medkits
 export function dropsOf(counts) {
   const out = {};
@@ -72,7 +75,8 @@ export class Net {
     this.game = null; this.out = []; this.sendT = 0; this.menT = 0;
     this.bags = []; this.bagMeshes = new Map(); this.bagSeq = 1;
     this.parts = {}; this.nextId = 1; this.closed = false; this.waiting = [];
-    this.lastBy = null; this.friendsT = 0; this.anT = 0; this.shimList = []; this.chat = [];
+    this.lastBy = null; this.friendsT = 0;
+    this.mode = 'siege'; this.coop = true; this.team = 'ally';     // (War: co-op or versus; your team, as the host's game names it) this.anT = 0; this.shimList = []; this.chat = [];
   }
   get host() { return this.role === 'host'; }
   get guest() { return this.role === 'guest'; }
@@ -92,10 +96,11 @@ export class Net {
     });
   }
   // you host: your Siege, a code for your friends
-  async startHost({ name, pvp }) {
+  async startHost({ name, pvp, mode = 'siege', coop = true }) {
     let P;
     try { P = await loadLib(); } catch { throw new Error('load'); }
     this.role = 'host'; this.name = name; this.pvp = !!pvp; this.myId = 'H';
+    this.mode = mode; this.coop = !!coop; if (mode === 'war') this.pvp = !coop;
     for (let k = 0; k < 6; k++) {
       const code = WORDS[Math.floor(Math.random() * WORDS.length)] + '-' + (10 + Math.floor(Math.random() * 90));
       try { await this.openPeer(P, PREFIX + code.toLowerCase()); this.code = code; break; }
@@ -133,7 +138,7 @@ export class Net {
     const w = game.world, prev = w.onSet;
     w.onSet = (x, y, z, old, id) => { if (prev) prev(x, y, z, old, id); if (!this.applying) this.out.push([x, y, z, id]); };
     const E = game.explosives, ex = E.explode.bind(E);
-    E.explode = (x, y, z, o) => { ex(x, y, z, o); if (!this.inBoom && o.owner !== 'remote') this.send({ t: 'boom', x: r2(x), y: r2(y), z: r2(z), r: o.radius, p: o.power }); };
+    E.explode = (x, y, z, o) => { ex(x, y, z, o); if (!this.inBoom && o.owner !== 'remote') this.send({ t: 'boom', x: r2(x), y: r2(y), z: r2(z), r: o.radius, p: o.power, o: o.owner || 'player', from: this.myId }); };
     this.bar = document.createElement('div'); this.bar.id = 'netbar'; document.body.appendChild(this.bar);
     this.chatEl = document.createElement('div'); this.chatEl.id = 'netchat'; document.body.appendChild(this.chatEl);
     this.chatBtn = document.createElement('button'); this.chatBtn.id = 'netchatbtn'; this.chatBtn.textContent = t('net.chat');
@@ -145,6 +150,7 @@ export class Net {
       e.preventDefault(); this.openChat();
     };
     addEventListener('keydown', this.onKey);
+    if (this.guest && this.mode === 'war' && this.spawn) { game.player.pos.set(this.spawn.x, this.spawn.y, this.spawn.z); game.player.vel.set(0, 0, 0); }
     for (const [c, m] of this.waiting) this.handle(c, m);
     this.waiting = [];
   }
@@ -221,8 +227,12 @@ export class Net {
         if (this.players.size + 1 >= MAX_PLAYERS) { this.sendTo(c, { t: 'refuse', why: 'full' }); return; }
         const id = 'g' + this.nextId++, name = String(m.name || 'Player').slice(0, 16);
         c.pid = id; this.conns.set(id, c);
-        this.players.set(id, { id, name, st: null });
-        this.sendTo(c, { t: 'welcome', id, pvp: this.pvp, code: this.code, save: this.welcomeSave(), edits: g.world.serializeEdits(), bags: this.bags,
+        // War: co-op, everyone on your side; versus, friends go to whichever team is smaller (the other side first)
+        let team = 'ally';
+        if (this.mode === 'war' && !this.coop) { const n = { ally: 1, enemy: 0 }; for (const P of this.players.values()) n[P.team || 'ally']++; team = n.enemy <= n.ally ? 'enemy' : 'ally'; }
+        this.players.set(id, { id, name, st: null, team });
+        const war = this.mode === 'war' ? { mode: 'war', coop: this.coop, team, cfg: g.cfg, spawn: this.teamSpawn(team), bt: g.battle ? g.battle.t : 0, forts: g.forts.list.map((f) => f.owner) } : {};
+        this.sendTo(c, { t: 'welcome', id, pvp: this.pvp, code: this.code, ...war, save: this.welcomeSave(), edits: g.world.serializeEdits(), bags: this.bags,
           players: [{ id: 'H', name: this.name }, ...[...this.players.values()].filter((P) => P.id !== id).map((P) => ({ id: P.id, name: P.name }))] });
         this.toAll({ t: 'join', id, name }, id);
         this.toast(t('net.joined', { name })); sfx.bell && sfx.bell(0.5);
@@ -232,6 +242,7 @@ export class Net {
       case 'hitMan': if (g.town && g.town.siege) g.town.siege.netHitMan(m.id, m.dmg, !!m.head, c.pid, m.how); return;
       case 'pvp':
         if (!this.pvp) return;
+        if (!this.canHurtPair(c.pid, m.to)) return;
         if (m.to === 'H') this.gotHurt({ dmg: m.dmg, by: this.nameOf(c.pid), byId: c.pid, from: m.from, how: m.how });
         else this.sendTo(this.conns.get(m.to), { t: 'hurt', dmg: m.dmg, by: this.nameOf(c.pid), byId: c.pid, from: m.from, how: m.how });
         return;
@@ -262,11 +273,15 @@ export class Net {
       case 'boom':
         if (this.host) this.toAll(m, c.pid);
         this.inBoom = true;
+        // does it hurt you? a player's blast: if they may hurt you; a soldier's: if he is on the other team
+        this.boomOk = m.o === 'player' || !m.o ? this.canHurt(m.from || 'H') : this.mode === 'war' ? m.o !== this.team : this.pvp;
         try { g.explosives.explode(m.x, m.y, m.z, { radius: m.r, power: m.p, destroy: false, owner: 'remote' }); } finally { this.inBoom = false; }
         return;
       // -- the guest hears
       case 'welcome':
         this.myId = m.id; this.pvp = !!m.pvp; this.bags = m.bags || [];
+        this.mode = m.mode || 'siege'; this.coop = m.coop !== false; this.team = m.team || 'ally'; this.spawn = m.spawn || null;
+        this.flip = this.mode === 'war' && this.team === 'enemy';      // (versus, on the host's other team: their allies are your enemies)
         for (const p of m.players || []) this.players.set(p.id, { id: p.id, name: p.name, st: null });
         if (this.onWelcome) this.onWelcome(m);
         return;
@@ -284,6 +299,20 @@ export class Net {
         return;
       case 'men': if (g.town && g.town.siege) g.town.siege.netMen(m); return;
       case 'an': if (g.animals.proxy) g.animals.netAnimals(m.a); return;
+      // War: the host's soldiers, the battle's clock and forts, the end
+      case 'sol': if (g.enemies && g.enemies.proxy) g.enemies.netSoldiers(m.s, this.flip); return;
+      case 'war':
+        if (g.battle) g.battle.t = m.bt;
+        if (Math.abs(g.time - m.time) > 0.002) g.time = m.time;
+        if (g.forts) g.forts.netOwners(m.forts, this.flip);
+        return;
+      case 'wend': {
+        const win = this.team === 'ally' ? m.allyWin : !m.allyWin;
+        if (g.battle) g.battle.done = true;
+        g.app.openPanel('battleEnd', { win, id: g.cfg.battle });
+        return;
+      }
+      case 'hitSol': { const s = g.enemies && g.enemies.byNetId(m.id); if (s && s.alive) g.enemies.hurt(s, m.dmg, { head: !!m.head, silent: !!m.silent, by: 'remote' }); return; }
       case 'hurt': this.gotHurt(m); return;
       case 'give': this.giveItems(m.items, m.name, m.kind); return;
       case 'chat':
@@ -334,7 +363,9 @@ export class Net {
 
   // the world a joining friend gets: the host's Siege as it is now (not the host's own things)
   welcomeSave() {
-    const g = this.game, T = g.town, s = T.toSave(), p = g.player.pos;
+    const g = this.game, p = g.player.pos;
+    if (this.mode === 'war') return { seed: g.cfg.seed };       // (a battle: the same world from the same settings; no saved history)
+    const T = g.town, s = T.toSave();
     delete s.inv; s.stats = {}; s.pickups = []; s.rafts = [];
     s.player = Object.assign({}, s.player, { x: p.x + 1.5, y: p.y + 0.5, z: p.z + 1.5, health: 100, hunger: 100 });
     return s;
@@ -362,6 +393,16 @@ export class Net {
         }
       } else this.sendTo(this.hostConn, { t: 'st', s });
     }
+    if (this.host && this.conns.size && this.mode === 'war' && g.enemies && g.battle) {
+      // War: the soldiers near each friend, and the battle (clock, forts) now and then
+      this.menT -= dt;
+      if (this.menT <= 0) {
+        this.menT = 1 / MEN_HZ;
+        for (const [id, c] of this.conns) { const P = this.players.get(id); if (P && P.pos) this.sendTo(c, { t: 'sol', s: g.enemies.netList(P.pos, 170) }); }
+      }
+      this.warT = (this.warT || 0) - dt;
+      if (this.warT <= 0) { this.warT = 1; this.toAll({ t: 'war', bt: g.battle.t, time: g.time, forts: g.forts.list.map((f) => f.owner) }); }
+    }
     if (this.host && this.conns.size && g.town && g.town.siege) {
       this.menT -= dt;
       if (this.menT <= 0) { this.menT = 1 / MEN_HZ; this.toAll(g.town.siege.netSnapshot()); }
@@ -385,13 +426,14 @@ export class Net {
     const g = this.game, p = g.player;
     const W = g.powers;
     const fl = (p.crouch ? 1 : 0) | (p.running ? 2 : 0) | (g.dying || g.dead ? 4 : 0) | (W && W.on('shadow') ? 8 : 0) | (W && W.on('ghost') ? 16 : 0);
-    return [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z), r2(p.yaw), r2(p.pitch), g.selected() || '', fl, r2(Math.hypot(p.vel.x, p.vel.z)), Math.round(p.health), g.record ? g.record.level : 1];
+    return [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z), r2(p.yaw), r2(p.pitch), g.selected() || '', fl, r2(Math.hypot(p.vel.x, p.vel.z)), Math.round(p.health), g.record ? g.record.level : 1, this.team === 'enemy' ? 1 : 0];
   }
   updateBar() {
     if (!this.bar) return;
     const lv = (n) => ' ' + t('rec.lv', { n: n || 1 });
     const names = [this.name + lv(this.game.record && this.game.record.level) + ' (' + t('net.you') + ')', ...[...this.players.values()].map((P) => P.name + lv(P.st && P.st[9]))];
-    this.bar.textContent = `${t('net.online')} · ${this.code} · ${t(this.pvp ? 'net.pvpOn' : 'net.pvpOff')} · ${names.join(', ')}`;
+    const rule = this.mode === 'war' ? (this.coop ? t('net.coop') : t('net.versusTeam', { side: t('side.' + (this.game.cfg.side || 'allies')) })) : t(this.pvp ? 'net.pvpOn' : 'net.pvpOff');
+    this.bar.textContent = `${t('net.online')} · ${this.code} · ${rule} · ${names.join(', ')}`;
     this.bar.hidden = !document.body.classList.contains('ingame');
   }
 
@@ -460,10 +502,10 @@ export class Net {
   // ---- hurting -----------------------------------------------------------------------------
   // you hit another player (only in Free for all)
   hitPlayer(id, dmg, head, weapon, dist = 0) {
-    dmg = PVP[weapon] ?? 10;
+    dmg = (this.mode === 'war' ? PVP_WAR[weapon] : PVP[weapon]) ?? 10;
     const how = { w: weapon, head: !!head };
-    if (!this.pvp) {
-      if (performance.now() - this.friendsT > 4000) { this.friendsT = performance.now(); this.toast(t('net.friendsOnly')); }
+    if (!this.canHurt(id)) {
+      if (performance.now() - this.friendsT > 4000) { this.friendsT = performance.now(); this.toast(t(this.mode === 'war' ? 'net.sameTeam' : 'net.friendsOnly')); }
       return false;
     }
     const p = this.game.player.pos, from = [r2(p.x), r2(p.z)];
@@ -471,6 +513,41 @@ export class Net {
     else this.sendTo(this.hostConn, { t: 'pvp', to: id, dmg, from, how });
     void dist;
     return true;
+  }
+  // ---- War: teams --------------------------------------------------------------------------
+  // a player's team as the host's game names it: 'ally' (the host's side) or 'enemy'
+  teamOf(id) { if (id === this.myId) return this.team; if (id === 'H') return 'ally'; const P = this.players.get(id); return P && P.st && P.st[10] === 1 ? 'enemy' : 'ally'; }
+  canHurt(id) { return this.canHurtPair(this.myId, id); }
+  canHurtPair(a, b) { return this.mode === 'war' ? !this.coop && this.teamOf(a) !== this.teamOf(b) : this.pvp; }
+  // (host) the other players, for the soldiers: where each is and on which team
+  warTargets() {
+    if (this.mode !== 'war') return [];
+    const out = [];
+    for (const P of this.players.values()) if (P.st && P.pos && !(P.st[6] & 4) && performance.now() - (P.seen || 0) < 6000) out.push({ id: P.id, pos: P.pos, team: P.st[10] === 1 ? 'enemy' : 'ally', crouch: !!(P.st[6] & 1) });
+    return out;
+  }
+  // (guest) your shot or knife hit one of the host's soldiers
+  hitSoldier(id, dmg, head, silent) { this.sendTo(this.hostConn, { t: 'hitSol', id, dmg, head, silent }); }
+  // you died in an online battle: your guns are gone (re-arm at your HQ's armory), and back at your side's HQ
+  warDied() {
+    const g = this.game, p = g.player;
+    this.died({}, p.pos);
+    for (const w of WEAPON_IDS) if (g.inv.counts[w] > 0) g.inv.counts[w] = 0;
+    const own = g.forts ? g.forts.list.filter((f) => f.owner === 'ally') : [];
+    const f = own.sort((a, b) => Math.hypot(a.cx - p.pos.x, a.cz - p.pos.z) - Math.hypot(b.cx - p.pos.x, b.cz - p.pos.z))[0];
+    const at = f ? { x: f.center.x, y: f.base + 1, z: f.center.z } : (this.spawn || g.world.spawn);
+    p.pos.set(at.x, at.y + 0.2, at.z); p.vel.set(0, 0, 0);
+    p.health = 100; g.breath = 20; g.hud.dirtyHotbar = true;
+    g.hud.bigMessage(t('net.warDied'), t('net.warDiedSub'));
+  }
+  // (host) where a joining friend starts: with you (co-op, your team), or at an HQ of the other side
+  teamSpawn(team) {
+    const g = this.game, p = g.player.pos;
+    if (team === 'ally') return { x: p.x + 1.5, y: p.y + 0.5, z: p.z + 1.5 };
+    const f = g.forts.list.filter((x) => x.owner === 'enemy').sort((a, b) => Math.hypot(b.cx - p.x, b.cz - p.z) - Math.hypot(a.cx - p.x, a.cz - p.z))[0];
+    if (f) return { x: f.center.x, y: f.base + 1, z: f.center.z };
+    const s = g.enemies.farSpot(90, 'enemy');
+    return s ? { x: s.x, y: s.y + 1, z: s.z } : { x: p.x + 60, y: p.y + 2, z: p.z };
   }
   // (host) an outlaw hits another player
   hurtPlayer(id, dmg, cause, from, by) { this.sendTo(this.conns.get(id), { t: 'hurt', dmg, cause, by, from: [r2(from.x), r2(from.z)] }); }

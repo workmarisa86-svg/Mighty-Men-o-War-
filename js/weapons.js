@@ -35,6 +35,8 @@ export const WEAPONS = {
 
 // Siege and Town Life: the revolver holds eight and both period guns fire and reload much faster
 const SIEGE_TUNE = { revolver: { mag: 8, reloadEach: 0.22, rate: 0.3 }, lever: { reloadEach: 0.2, rate: 0.45 } };
+// War's pistols follow the revolver's rules: eight rounds, a quick reload, a fast trigger
+const PISTOL_TUNE = { pistol: { mag: 8, reloadEach: 0.22, rate: 0.15 }, spistol: { mag: 8, reloadEach: 0.22, rate: 0.17 } };
 export class Combat {
   constructor(game) {
     this.game = game;
@@ -63,8 +65,8 @@ export class Combat {
 
   weapon() { return this.wpn(this.game.selected()) || null; }
   wpn(id) {
-    const W = WEAPONS[id], T = SIEGE_TUNE[id];
-    if (!W || !T || !this.game.town) return W;
+    const W = WEAPONS[id], T = SIEGE_TUNE[id] && this.game.town ? SIEGE_TUNE[id] : PISTOL_TUNE[id];
+    if (!W || !T) return W;
     return (this.tuned || (this.tuned = {}))[id] || (this.tuned[id] = Object.assign({}, W, T));
   }
 
@@ -82,6 +84,7 @@ export class Combat {
     const W = this.wpn(id);
     if (!W) return;
     if (g.player.car && (W.melee || W.throw)) return;          // in a car only the gun in your hands
+    if (!g.has(id)) return;                                    // (a gun taken from you when you died can't fire)
     // sniper scope on/off with right-click (or the ZOOM button on phones)
     if (W.scope && (input.mouse.rightPressed || input.thit('place'))) g.scopeView.toggle('sniper');
     const firing = W.auto ? (input.mouse.left || input.tdown('dig'))
@@ -166,11 +169,11 @@ export class Combat {
       if ((input.mouse.rightPressed || input.thit('place')) && !g.townKey && this.cool <= 0) this.charge = { t: 0 };
       return;
     }
-    const C = this.charge; C.t += dt * (g.town && g.town.siege ? 2 : 1);     // (Siege: a full throw charges twice as fast)
+    const C = this.charge; C.t += dt * 2;     // (a full throw charges quickly: the Siege rule, everywhere)
     const k = this.chargeK();
     if (C.t > 0.14) { this.chargeEl.hidden = false; this.chargeEl.firstChild.style.width = Math.round(k * 100) + '%'; this.chargeEl.classList.toggle('full', k >= 1); }
     if (k > 0.04) this.drawArc(k); else this.arc.visible = false;
-    if (!held) { this.throwKnife(k); this.cancelCharge(); this.cool = g.town && g.town.siege ? 0.25 : 0.75; }
+    if (!held) { this.throwKnife(k); this.cancelCharge(); this.cool = 0.25; }
   }
   // Dynamite: press and hold to throw farther (a tap: a short lob), let go to throw.
   // The same bar and arc as the knife show where it will land.
@@ -241,6 +244,7 @@ export class Combat {
     if (hit.remote) { if (g.net.hitPlayer(hit.remote, damage, hit.head, weapon, dist)) { g.hud.hitMarker(hit.head); sfx.hitMark(); } return; }
     if (hit.villager && hit.villager.netId != null && g.net && g.net.guest) { g.net.hitMan(hit.villager.netId, damage, hit.head, { w: weapon, head: !!hit.head, dist: Math.round(dist) }); g.hud.hitMarker(hit.head); sfx.hitMark(); return; }   // (the host's outlaw takes it)
     if (hit.animal && hit.animal.netId != null && g.net && g.net.guest) { g.net.hitAnimal(hit.animal.netId, damage, silent); g.hud.hitMarker(hit.head); sfx.hitMark(); return; }   // (the host's animal takes it)
+    if (hit.soldier && hit.soldier.netId != null && g.net && g.net.guest) { g.net.hitSoldier(hit.soldier.netId, damage, hit.head, silent); g.hud.hitMarker(hit.head); sfx.hitMark(); return; }   // (the host's soldier takes it)
     if (hit.car) g.vehicles.hurt(hit.car, damage * 0.5);
     else if (hit.horse) g.horses.hurt(hit.horse, damage, 'player');
     else if (hit.animal) { if (g.animals.hurt(hit.animal, damage, silent) && g.record) g.record.animal(); }
