@@ -612,6 +612,9 @@ export class Enemies {
   followers() { return this.list.filter((s) => s.alive && s.role === 'follow' && s.faction === 'ally' && !s.leaderId); }      // (yours only: never a friend's men, never the other side's)
   // a promotion (training camp, camp.js): up to 3 stars; each one: faster, a better shot,
   // harder to spot, and one grenade more to carry
+  // your soldiers' stars shape them like your rank does you: unpromoted a little
+  // slower and weaker, every star more (the enemy's soldiers are not ranked)
+  rankMul(s, base, per) { return s.faction === 'ally' && this.game.campaign ? base + per * (s.vet || 0) : 1; }
   promote(s, to = (s.vet || 0) + 1, quiet = false) {
     to = Math.min(3, to);
     const add = to - (s.vet || 0);
@@ -1524,7 +1527,7 @@ export class Enemies {
     // nobody idles in a doorway
     if (!P.goal && !s.routing && !P.moved) { const d = this.inDoorway(s.pos.x, s.pos.z); if (d) { P.goal = this.clearOfDoor(s.pos); P.speed = 2.5; } }
     if (P.moved) { /* walked the trail already */ } else if (P.goal && P.speed > 0) {
-      const arrived = this.goTo(s, P.goal.x, P.goal.z, P.speed * slow * (1 + 0.08 * (s.vet || 0)), dt, P.goal.y);
+      const arrived = this.goTo(s, P.goal.x, P.goal.z, P.speed * slow * this.rankMul(s, 0.92, 0.08), dt, P.goal.y);
       if (arrived) s.speed = 0;
     } else { s.speed = 0; this.settle(s, dt); }
     // stuck in a hole: try to scramble out; after ~10 s it counts as a defeat
@@ -1905,7 +1908,7 @@ export class Enemies {
     const g = this.game;
     if (tgt.kind === 'player') g.damage(dmg * DMG[this.diff], 'combat', s.pos);
     else if (tgt.kind === 'remote') g.net.hurtPlayer(tgt.id, dmg * DMG[this.diff], 'combat', s.pos, s.name);
-    else if (tgt.kind === 'soldier') this.hurt(tgt.ref, dmg, { by: s.faction });
+    else if (tgt.kind === 'soldier') this.hurt(tgt.ref, dmg * this.rankMul(s, 0.85, 0.15), { by: s.faction });
     else if (tgt.kind === 'tank' || tgt.kind === 'animal') tgt.ref.hurt(dmg, false);
   }
 
@@ -2164,7 +2167,7 @@ export class Enemies {
       end = target;
       if (tgt.kind === 'player') g.damage(s.T.dmg * DMG[this.diff], 'combat', s.pos);
       else if (tgt.kind === 'remote') g.net.hurtPlayer(tgt.id, s.T.dmg * DMG[this.diff], 'combat', s.pos, s.name);      // (a friend, in their game)
-      else if (tgt.kind === 'soldier') this.hurt(tgt.ref, s.T.dmg * (s.faction === 'enemy' ? DMG[this.diff] : 1.6), { by: s.faction });
+      else if (tgt.kind === 'soldier') this.hurt(tgt.ref, s.T.dmg * (s.faction === 'enemy' ? DMG[this.diff] : 1.6 * this.rankMul(s, 0.85, 0.15)), { by: s.faction });
       else tgt.ref.hurt(s.T.dmg * 1.6, false);
     } else {
       end = target.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.3) * 2, (Math.random() - 0.5) * 3));

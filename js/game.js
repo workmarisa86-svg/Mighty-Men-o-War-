@@ -324,7 +324,7 @@ export class Game {
     if (playing) this.handleKeys(input);
 
     const inWire = [0.2, 1.0].some((dy) => this.world.get(Math.floor(p.pos.x), Math.floor(p.pos.y + dy), Math.floor(p.pos.z)) === B.WIRE);
-    const env = { rain: this.weather.rain, speedMul: (inWire ? 0.4 : 1) * this.injury.limp };
+    const env = { rain: this.weather.rain, speedMul: (inWire ? 0.4 : 1) * this.injury.limp * (this.record ? this.record.speedMul() : 1) };      // (War: your rank's pace, record.js)
     const wasDiving = p.diving;
     // on horseback the horse moves (and carries you); otherwise you walk
     // in a car the car moves (and carries you)

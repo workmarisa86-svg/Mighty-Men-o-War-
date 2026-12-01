@@ -19,6 +19,17 @@ function rot(side, lx, lz) {
   return [-lz, lx];
 }
 const DRILLS = ['jacks', 'pushup', 'squat', 'run'];
+// the shooting range: two lanes along the side wall, the targets 7 m from the firing line
+const LANES = [-2.5, -1];
+const TARGET_R = 0.45;
+// a paper target: rings on a canvas (bullet holes are drawn on it)
+function targetCanvas() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#e8dcc0'; x.beginPath(); x.arc(64, 64, 63, 0, Math.PI * 2); x.fill();
+  for (const [r, col] of [[56, '#222'], [44, '#e8dcc0'], [32, '#222'], [20, '#e8dcc0'], [10, '#b02020']]) { x.fillStyle = col; x.beginPath(); x.arc(64, 64, r, 0, Math.PI * 2); x.fill(); }
+  return c;
+}
 const DRILL_SECS = 14;
 const NEAR = 55, FAR = 70;
 
@@ -45,14 +56,31 @@ export class TrainCamp {
     }
     const ss = this.spot(f, 5, 1, 0, 1), sr = new Character(nation, 'officer', 1);
     sr.setWeapon(null); g.scene.add(sr.root);
-    const camp = { f, owner: faction, men, sarge: { rig: sr, ...ss, hip0: sr.hips.position.y } };
+    // the range: a target on a post against the wall for each lane, a recruit with a rifle on the firing line
+    const range = LANES.map((lz, i) => {
+      const at = this.spot(f, 9.2, lz, -1, 0), c = targetCanvas(), tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const grp = new THREE.Group();
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.3, 0.1), new THREE.MeshLambertMaterial({ color: 0x6b4a2a }));
+      post.position.y = 0.65; grp.add(post);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(TARGET_R, 24), new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide }));
+      disc.position.set(0, 1.35, 0); disc.rotation.y = at.yaw + Math.PI; grp.add(disc);      // (faces the firing line)
+      grp.position.copy(at.pos); g.scene.add(grp);
+      const sh = this.spot(f, 2.2, lz, 1, 0), rig = new Character(nation, 'rifleman', (i + 1) % 3);
+      rig.setWeapon('rifle'); g.scene.add(rig.root);
+      const center = new THREE.Vector3(at.pos.x, at.pos.y + 1.35, at.pos.z);
+      const [nx, nz] = rot(f.side, -1, 0);
+      return { grp, disc, tex, c, holes: 0, center, normal: new THREE.Vector3(nx, 0, nz), shooter: { rig, ...sh }, fireT: 1 + i * 1.3 + Math.random() * 2, firedT: 0 };
+    });
+    const camp = { f, owner: faction, men, range, sarge: { rig: sr, ...ss, hip0: sr.hips.position.y } };
     this.camps.set(f.id, camp);
     return camp;
   }
   drop(id) {
     const c = this.camps.get(id);
     if (!c) return;
-    for (const m of [...c.men, c.sarge]) { m.rig.root.parent && m.rig.root.parent.remove(m.rig.root); if (m.rig.dispose) m.rig.dispose(); }
+    for (const m of [...c.men, c.sarge, ...c.range.map((r) => r.shooter)]) { m.rig.root.parent && m.rig.root.parent.remove(m.rig.root); if (m.rig.dispose) m.rig.dispose(); }
+    for (const r of c.range) { r.grp.removeFromParent(); r.grp.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); r.tex.dispose(); }
     this.camps.delete(id);
   }
   update(dt) {
@@ -80,6 +108,19 @@ export class TrainCamp {
       S.rig.armL.rotation.set(0.5, 0, 0.25); S.rig.elbowL.rotation.x = -1.6;
       if (call) { S.rig.armR.rotation.set(-2.6, 0, 0.2); S.rig.elbowR.rotation.x = 0; } else { S.rig.armR.rotation.set(0.5, 0, -0.25); S.rig.elbowR.rotation.x = -1.6; }
       S.rig.place(S.pos, S.yaw, S.pos.y);
+      // the range: each recruit takes his time, fires, and the hole shows on the paper
+      for (const L of c.range) {
+        L.fireT -= dt; L.firedT = Math.max(0, L.firedT - dt);
+        if (L.fireT <= 0) {
+          L.fireT = 2.2 + Math.random() * 2.5; L.firedT = 0.15;
+          const a = Math.random() * Math.PI * 2, r = Math.pow(Math.random(), 0.8) * TARGET_R * 0.95;
+          this.hole(L, Math.cos(a) * r, Math.sin(a) * r);
+          const d = this.game.camera.position.distanceTo(L.shooter.pos);
+          if (d < 50) sfx.shot('rifle', Math.max(0, 1 - d / 55) * 0.35);
+        }
+        L.shooter.rig.pose({ speed: 0, aim: true, fired: L.firedT > 0.1 }, dt);
+        L.shooter.rig.place(L.shooter.pos, L.shooter.yaw, L.shooter.pos.y);
+      }
     }
   }
   drillPose(m, drill, k, dt) {
@@ -108,6 +149,42 @@ export class TrainCamp {
       R.shadow.visible = false;
     }
     R.place(m.pos, m.yaw, m.pos.y);
+  }
+  // a bullet hole at (u, v) metres from the target's centre (the paper is replaced when full)
+  hole(L, u, v) {
+    const x = L.c.getContext('2d');
+    if (L.holes >= 18) { const fresh = targetCanvas(); x.drawImage(fresh, 0, 0); L.holes = 0; }
+    x.fillStyle = '#111'; x.beginPath(); x.arc(64 + (u / TARGET_R) * 63, 64 - (v / TARGET_R) * 63, 2.4, 0, Math.PI * 2); x.fill();
+    L.holes++; L.tex.needsUpdate = true;
+  }
+  // your shot along a ray: the nearest practice target it meets (for weapons.target)
+  raycast(eye, dir, maxD) {
+    let best = null;
+    const v = new THREE.Vector3();
+    for (const c of this.camps.values()) for (const L of c.range) {
+      const den = dir.dot(L.normal);
+      if (Math.abs(den) < 1e-4) continue;
+      const tt = v.copy(L.center).sub(eye).dot(L.normal) / den;
+      if (tt <= 0 || tt > maxD || (best && tt >= best.dist)) continue;
+      const pt = eye.clone().addScaledVector(dir, tt), off = pt.clone().sub(L.center);
+      if (off.length() > TARGET_R) continue;
+      best = { range: L, camp: c, dist: tt, point: pt, off };
+    }
+    return best;
+  }
+  // your hit on a target: the hole, the ring, and (at an HQ of yours, with a gun) rank points
+  hitTarget(hit, weapon) {
+    const g = this.game, L = hit.range, off = hit.off;
+    const side = new THREE.Vector3(-L.normal.z, 0, L.normal.x);
+    this.hole(L, -off.dot(side), off.y);
+    const k = off.length() / TARGET_R;
+    const ring = k < 0.2 ? 10 : k < 0.45 ? 8 : k < 0.7 ? 5 : 2;
+    const pts = { 10: 5, 8: 3, 5: 2, 2: 1 }[ring];
+    sfx.hitMark && sfx.hitMark();
+    const gun = weapon !== 'knife' && weapon !== 'tknife';
+    if (gun && hit.camp.f.owner === 'ally' && g.record && g.record.war) {
+      if (!g.record.practice(pts, Math.floor(g.time || 0))) g.hud.toast(t('camp2.rangeDone', { ring }));
+    } else g.hud.toast(t('camp2.rangeRing', { ring }));
   }
   // aimed at a drill sergeant (close by): the camp
   aimTarget(eye, dir) {

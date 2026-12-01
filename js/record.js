@@ -95,6 +95,20 @@ export class Record {
     if (how.dist) S.longest = Math.max(S.longest, Math.round(how.dist));
     this.add(n, why.join(', ') || t(kind === 'player' ? 'rec.why.player' : 'rec.why.soldier'));
   }
+  // War: your rank shapes you: a Private is 10% slower and his shots do 20% less;
+  // every level brings both up, to 12% faster and 25% more for a General
+  speedMul() { return this.war ? 0.9 + 0.22 * (this.level - 1) / 49 : 1; }
+  dmgMul() { return this.war ? 0.8 + 0.45 * (this.level - 1) / 49 : 1; }
+  // shooting practice at a camp's targets (camp.js): a few points a hit, up to 60 a day
+  practice(n, day) {
+    const S = this.s;
+    if (S.pracDay !== day) { S.pracDay = day; S.pracPts = 0; }
+    const k = Math.min(n, 60 - (S.pracPts || 0));
+    if (k <= 0) return false;
+    S.pracPts = (S.pracPts || 0) + k;
+    this.add(k, t('rec.why.practice'));
+    return true;
+  }
   fort() { this.s.forts++; this.add(WAR_PTS.fort, t('rec.why.fort')); }
   battle() { this.s.battles++; this.add(WAR_PTS.battle, t('rec.why.battle')); }
   animal() { this.s.animals++; this.save(); }
