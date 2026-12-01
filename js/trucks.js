@@ -93,11 +93,8 @@ export class Trucks {
     const a = P[i], b = P[i + 1];
     return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, y: a.y + (b.y - a.y) * f };
   }
-  surface(x, z, fallback) {
-    const w = this.game.world, k = Math.floor(x) + Math.floor(z) * w.W;
-    if (w.roadMask && w.roadMask[k]) return w.roadY[k] + 1;
-    return fallback + 1;
-  }
+  // the smooth road surface under a wheel (roads.js)
+  surface(x, z, fallback) { const s = this.game.world.roadSurface(x, z); return s != null ? s : fallback + 1; }
   place(T, dt) {
     const road = this.roads[T.road], dir = T.dir;
     const c = this.at(road, T.s), f = this.at(road, T.s + dir * AXLE), b = this.at(road, T.s - dir * AXLE);

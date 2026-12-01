@@ -4,6 +4,7 @@ import { CHUNK, SEA, DAY_SECONDS, QUALITY, SAVE_FORMAT, WORLD_H, BODY } from './
 import { B, BLOCKS } from './blocks.js';
 import { World } from './world.js';
 import { generate, landFor, hasCoast, COAST } from './worldgen.js';
+import { buildRoadMesh } from './roads.js';
 import { M } from './modes.js';       // each game's own code (loaded before the game starts)
 import { Collide } from './collide.js';
 import { Battle } from './battle.js';
@@ -74,6 +75,9 @@ export class Game {
     if (this.townMode) { M.generateTown(this.world); if (this.cfg.siege && M.wipeForSiege) M.wipeForSiege(this.world); } else generate(this.world);
     this.season = () => (this.town ? this.town.season : 'summer');
     this.world.applyEdits(save.edits);
+    // War: the roads' smooth surface (roads.js)
+    this.roadMesh = this.townMode ? null : buildRoadMesh(this.world);
+    if (this.roadMesh) this.scene.add(this.roadMesh);
     this.world.onSet = (x, y, z, old, id) => {
       if (old === B.CAMPFIRE) this.campfires.remove(x, y, z);
       if (id === B.CAMPFIRE) this.campfires.add(x, y, z);
@@ -372,6 +376,7 @@ export class Game {
       if (this.paratroops) this.paratroops.update(dt);
       if (this.camp) this.camp.update(dt);
       if (this.trucks) this.trucks.update(dt);
+      this.updateRoadCharges();
       if (this.horses) this.horses.update(dt);
       if (this.vehicles) this.vehicles.update(dt);
       this.collide.update();
@@ -823,6 +828,7 @@ export class Game {
     if (this.forts.protectedCell(x, y, z)) { this.hud.toast(t('fort.noBuild')); sfx.error(); return; }
     if (def.block !== B.TNT && this.world.overRoad(x, y, z)) { this.hud.toast(t('road.noBuild')); sfx.error(); return; }      // (War roads: only TNT)
     this.world.set(x, y, z, def.block);
+    if (def.block === B.TNT && this.world.overRoad(x, y, z)) this.roadCharge(x, y, z);      // (shown on the road's surface)
     if (this.town && this.town.extras) this.town.extras.onPlace(x, y, z, def.block);
     // a door is two blocks high
     if (def.block === B.DOOR && this.world.get(x, y + 1, z) === B.AIR) this.world.set(x, y + 1, z, B.DOOR);
@@ -974,6 +980,21 @@ export class Game {
     // alone: wake up beside the cabin bed
     const s = this.cabin.on ? this.cabin.bedSpot() : this.world.spawn;
     p.pos.set(s.x, s.y, s.z);
+  }
+
+  // TNT set on a road: the block sits under the smooth surface, so a charge is shown on top of it
+  roadCharge(x, y, z) {
+    const s = this.world.roadSurface(x + 0.5, z + 0.5);
+    if (s == null) return;
+    const geo = new THREE.BoxGeometry(0.8, 0.8, 0.8);
+    const m = new THREE.Mesh(geo, [0, 1, 2, 3, 4, 5].map((i) => new THREE.MeshLambertMaterial({ color: i === 2 || i === 3 ? 0x7a2a1e : 0xb43424 })));
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.16, 0.82), new THREE.MeshLambertMaterial({ color: 0x2a2420 })); m.add(band);
+    m.position.set(x + 0.5, s + 0.4, z + 0.5); this.scene.add(m);
+    (this.roadCharges || (this.roadCharges = [])).push({ m, x, y, z });
+  }
+  updateRoadCharges() {
+    if (!this.roadCharges || !this.roadCharges.length) return;
+    for (const c of this.roadCharges.slice()) if (this.world.get(c.x, c.y, c.z) !== B.TNT) { c.m.removeFromParent(); this.roadCharges = this.roadCharges.filter((q) => q !== c); }
   }
 
   // Ration crates in the player's own forts: unlimited food.
@@ -1218,6 +1239,8 @@ export class Game {
     if (this.paratroops) this.paratroops.dispose();
     if (this.camp) this.camp.dispose();
     if (this.trucks) this.trucks.dispose();
+    if (this.roadMesh) { this.roadMesh.removeFromParent(); this.roadMesh.geometry.dispose(); this.roadMesh.material.dispose(); }
+    for (const c of this.roadCharges || []) c.m.removeFromParent();
     if (this.campaign) this.campaign.dispose();
     if (this.town) this.town.dispose();
     this.bubbles.dispose(); if (this.aimUse) this.aimUse.dispose();

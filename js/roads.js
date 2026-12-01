@@ -6,7 +6,11 @@
 // cut and filled into sloping banks, so it never sits in a trench or on a
 // wall. The road surface can't be dug or built on (TNT aside), and a blast
 // on it leaves it whole; the ground under it can still be tunnelled.
+// The road you see and walk on is a smooth surface laid over the blocks
+// (no steps): the blocks under it are kept a little lower, and people,
+// soldiers and trucks stand on the smooth surface (world.roadSurface).
 // Supply trucks drive these roads (trucks.js).
+import * as THREE from 'three';
 import { SEA } from './config.js';
 
 const HALF = 10;                         // a headquarters' half size (forts.js FORT_HALF)
@@ -120,6 +124,7 @@ export function planRoads(world, tops, water, forts, sea) {
     inTree.push(best.b); edges.push(best);
   }
   const mask = new Uint8Array(W * D), roadY = new Int16Array(W * D), near = new Float32Array(W * D).fill(99), nearY = new Float32Array(W * D);
+  const roadI = new Int16Array(W * D).fill(-1), ptI = new Int16Array(W * D);
   const roads = [];
   for (const e of edges) {
     const raw = findPath(W, D, tops, water, blocked, ends[e.a], ends[e.b], sea);
@@ -136,13 +141,14 @@ export function planRoads(world, tops, water, forts, sea) {
     pts.forEach((q, i) => { q.y = y[i]; });
     roads.push({ a: e.a, b: e.b, pts });
     // the road and its banks: nearest road point for every cell close by
-    for (const q of pts) {
-      const R = Math.ceil(BANK);
+    const ri = roads.length - 1;
+    for (let qi = 0; qi < pts.length; qi++) {
+      const q = pts[qi], R = Math.ceil(BANK);
       for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
         const x = Math.floor(q.x) + dx, z = Math.floor(q.z) + dz;
         if (x < 1 || z < 1 || x >= W - 1 || z >= D - 1) continue;
         const k = x + z * W, d = Math.hypot(x + 0.5 - q.x, z + 0.5 - q.z);
-        if (d < near[k]) { near[k] = d; nearY[k] = q.y; }
+        if (d < near[k]) { near[k] = d; nearY[k] = q.y; roadI[k] = ri; ptI[k] = qi; }
       }
     }
   }
@@ -150,11 +156,79 @@ export function planRoads(world, tops, water, forts, sea) {
   for (let k = 0; k < W * D; k++) {
     const d = near[k];
     if (d > BANK || blocked[k]) continue;
-    const ry = Math.round(nearY[k]);
-    if (d <= ROAD_R) { mask[k] = 1; roadY[k] = ry; if (!water[k]) tops[k] = ry; continue; }
+    // the blocks under the road: a block below the smooth surface, so nothing pokes through it
+    if (d <= ROAD_R + 0.4) { mask[k] = 1; roadY[k] = Math.floor(nearY[k]) - 1; if (!water[k]) tops[k] = roadY[k]; continue; }
     if (water[k]) continue;
-    const slack = Math.max(1, Math.round(d - ROAD_R));            // one block per block out from the edge
-    tops[k] = Math.min(Math.max(tops[k], ry - slack), ry + slack);
+    // right beside the road the ground is never higher than the road's surface (no blocks
+    // sticking up over its edge); further out it slopes one block per block to meet the land
+    const base = Math.floor(nearY[k]);
+    if (d <= ROAD_R + 1.4) { tops[k] = Math.min(Math.max(tops[k], base - 1), base); continue; }
+    const slack = Math.max(1, Math.round(d - ROAD_R - 1.4));
+    tops[k] = Math.min(Math.max(tops[k], base - slack), base + slack);
   }
-  return { mask, roadY, near, roads };
+  return { mask, roadY, near, roads, roadI, ptI };
+}
+
+// the smooth road surface (where feet and wheels rest) at x, z, or null off the road
+export function roadSurfaceAt(world, x, z) {
+  const M = world.roadMask;
+  if (!M) return null;
+  const bx = Math.floor(x), bz = Math.floor(z);
+  if (bx < 0 || bz < 0 || bx >= world.W || bz >= world.D) return null;
+  const k = bx + bz * world.W;
+  if (!M[k] || world.roadI[k] < 0) return null;
+  const P = world.roads[world.roadI[k]].pts, i = world.roadPt[k];
+  let best = null;
+  for (const j of [i - 1, i]) {
+    const a = P[j], b = P[j + 1];
+    if (!a || !b) continue;
+    const ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez || 1;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / L2));
+    const d = Math.hypot(a.x + ex * t - x, a.z + ez * t - z);
+    if (!best || d < best.d) best = { d, y: a.y + (b.y - a.y) * t };
+  }
+  return best ? best.y + 1 : null;
+}
+
+// the road you see: a smooth dirt ribbon with wheel ruts, and dirt skirts down its edges
+let roadTex = null;
+function texture() {
+  if (roadTex) return roadTex;
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#8c7553'; x.fillRect(0, 0, 64, 128);
+  for (let i = 0; i < 900; i++) { const v = Math.random(); x.fillStyle = v < 0.5 ? 'rgba(60,45,30,0.35)' : v < 0.85 ? 'rgba(170,150,115,0.35)' : 'rgba(110,105,95,0.6)'; x.fillRect(Math.random() * 64, Math.random() * 128, 1 + Math.random() * 2, 1 + Math.random() * 2); }
+  for (const u of [18, 46]) { x.fillStyle = 'rgba(70,52,34,0.45)'; x.fillRect(u - 4, 0, 8, 128); x.fillStyle = 'rgba(55,40,26,0.35)'; for (let v = 0; v < 128; v += 6) x.fillRect(u - 3, v, 6, 2); }
+  x.fillStyle = 'rgba(90,110,50,0.35)'; for (let v = 0; v < 128; v += 3) { x.fillRect(0, v, 2 + Math.random() * 3, 2); x.fillRect(62 - Math.random() * 3, v, 3, 2); }
+  roadTex = new THREE.CanvasTexture(c); roadTex.wrapS = roadTex.wrapT = THREE.RepeatWrapping; roadTex.colorSpace = THREE.SRGBColorSpace;
+  roadTex.magFilter = THREE.NearestFilter;
+  return roadTex;
+}
+export function buildRoadMesh(world) {
+  if (!world.roads || !world.roads.length) return null;
+  const pos = [], uv = [], idx = [], HW = ROAD_R + 0.25, SK = 2.4;
+  for (const r of world.roads) {
+    const P = r.pts, base = pos.length / 3;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], q = P[i];
+      let tx = b.x - a.x, tz = b.z - a.z; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+      const nx = -tz, nz = tx, y = q.y + 1.02, v = i / 4;
+      pos.push(q.x + nx * HW, y, q.z + nz * HW, q.x - nx * HW, y, q.z - nz * HW,
+        q.x + nx * HW, y - SK, q.z + nz * HW, q.x - nx * HW, y - SK, q.z - nz * HW);
+      uv.push(0, v, 1, v, 0.02, v, 0.98, v);
+      if (i) {
+        const o = base + (i - 1) * 4, n = o + 4;
+        idx.push(o, n, o + 1, o + 1, n, n + 1);                 // the surface
+        idx.push(o + 2, n + 2, o, o, n + 2, n);                 // the left skirt
+        idx.push(o + 1, n + 1, o + 3, o + 3, n + 1, n + 3);     // the right skirt
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: texture(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+  m.frustumCulled = false;
+  return m;
 }
