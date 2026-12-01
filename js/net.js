@@ -140,6 +140,16 @@ export class Net {
     w.onSet = (x, y, z, old, id) => { if (prev) prev(x, y, z, old, id); if (!this.applying) this.out.push([x, y, z, id]); };
     const E = game.explosives, ex = E.explode.bind(E);
     E.explode = (x, y, z, o) => { ex(x, y, z, o); if (!this.inBoom && o.owner !== 'remote') this.send({ t: 'boom', x: r2(x), y: r2(y), z: r2(z), r: o.radius, p: o.power, o: o.owner || 'player', from: this.myId }); };
+    if (!this.bar) this.setupDom();
+    const fresh = !this.started; this.started = true;
+    if (this.guest && this.mode === 'war' && this.spawn) { game.player.pos.set(this.spawn.x, this.spawn.y, this.spawn.z); game.player.vel.set(0, 0, 0); }
+    // online War: everyone starts armed (attackers hold no HQ to arm at); after a trip, friends come to you
+    if (this.mode === 'war' && fresh) this.giveKit();
+    if (this.guest && this.mode === 'war' && !fresh) this.snapT = 8;
+    for (const [c, m] of this.waiting) this.handle(c, m);
+    this.waiting = [];
+  }
+  setupDom() {
     this.bar = document.createElement('div'); this.bar.id = 'netbar'; document.body.appendChild(this.bar);
     this.chatEl = document.createElement('div'); this.chatEl.id = 'netchat'; document.body.appendChild(this.chatEl);
     this.chatBtn = document.createElement('button'); this.chatBtn.id = 'netchatbtn'; this.chatBtn.textContent = t('net.chat');
@@ -151,9 +161,6 @@ export class Net {
       e.preventDefault(); this.openChat();
     };
     addEventListener('keydown', this.onKey);
-    if (this.guest && this.mode === 'war' && this.spawn) { game.player.pos.set(this.spawn.x, this.spawn.y, this.spawn.z); game.player.vel.set(0, 0, 0); }
-    for (const [c, m] of this.waiting) this.handle(c, m);
-    this.waiting = [];
   }
   close() {
     if (this.closed) return;
@@ -307,6 +314,7 @@ export class Net {
         if (Math.abs(g.time - m.time) > 0.002) g.time = m.time;
         if (g.forts) g.forts.netOwners(m.forts, this.flip);
         return;
+      case 'travel': this.app.netTravel(m); return;
       case 'wend': {
         const win = this.team === 'ally' ? m.allyWin : !m.allyWin;
         if (g.battle) g.battle.done = true;
@@ -394,7 +402,7 @@ export class Net {
         }
       } else this.sendTo(this.hostConn, { t: 'st', s });
     }
-    if (this.host && this.conns.size && this.mode === 'war' && g.enemies && g.battle) {
+    if (this.host && this.conns.size && this.mode === 'war' && g.enemies && !g.town) {
       // War: the soldiers near each friend, and the battle (clock, forts) now and then
       this.menT -= dt;
       if (this.menT <= 0) {
@@ -402,7 +410,7 @@ export class Net {
         for (const [id, c] of this.conns) { const P = this.players.get(id); if (P && P.pos) this.sendTo(c, { t: 'sol', s: g.enemies.netList(P.pos, 170) }); }
       }
       this.warT = (this.warT || 0) - dt;
-      if (this.warT <= 0) { this.warT = 1; this.toAll({ t: 'war', bt: g.battle.t, time: g.time, forts: g.forts.list.map((f) => f.owner) }); }
+      if (this.warT <= 0) { this.warT = 1; this.toAll({ t: 'war', bt: g.battle ? g.battle.t : 0, time: g.time, forts: g.forts.list.map((f) => f.owner) }); }
     }
     if (this.host && this.conns.size && g.town && g.town.siege) {
       this.menT -= dt;
@@ -414,6 +422,13 @@ export class Net {
         this.anT = 1 / AN_HZ;
         for (const [id, c] of this.conns) { const P = this.players.get(id); if (P && P.pos) this.sendTo(c, { t: 'an', a: g.animals.netList(P.pos, AN_RANGE) }); }
       }
+    }
+    if (this.snapT > 0) {
+      // (after a trip: you arrive beside the host, or at your side's HQ in versus)
+      this.snapT -= dt;
+      const H = this.players.get('H');
+      if (this.team === 'ally' && H && H.st) { g.player.pos.set(H.st[0] + 1.5, H.st[1] + 0.5, H.st[2] + 1.5); g.player.vel.set(0, 0, 0); this.snapT = 0; }
+      else if (this.team !== 'ally' && g.forts) { const f = g.forts.list.find((x) => x.owner === 'ally'); if (f) { g.player.pos.set(f.center.x, f.base + 1.2, f.center.z); this.snapT = 0; } }
     }
     this.updateAvatars(dt);
     this.updateDecoys(dt);
@@ -446,7 +461,10 @@ export class Net {
       const [x, y, z, yaw, pitch, sel, fl, spd] = P.st;
       if (!P.av) {
         let h = 0; for (const ch of P.id) h = (h * 31 + ch.charCodeAt(0)) | 0;
-        P.av = new Character('civ', 'player', Math.abs(h) % 5); g.scene.add(P.av.root);
+        // War: the uniform of their side (as you see it: your team's, or the other side's); Siege: frontier clothes
+        const war = this.mode === 'war' && g.enemies;
+        P.av = war ? new Character(g.enemies.nationFor(this.teamOf(P.id) === this.team ? 'ally' : 'enemy'), 'rifleman', Math.abs(h) % 3) : new Character('civ', 'player', Math.abs(h) % 5);
+        g.scene.add(P.av.root);
         P.pos = new THREE.Vector3(x, y, z); P.yaw = yaw; P.wpn = undefined;
         P.tag = nameTag(P.name); g.scene.add(P.tag); P.tagLv = 0;
       }
@@ -534,12 +552,30 @@ export class Net {
     const g = this.game, p = g.player;
     this.died({}, p.pos);
     for (const w of WEAPON_IDS) if (g.inv.counts[w] > 0) g.inv.counts[w] = 0;
+    if (!this.ownHq()) this.giveKit();                // (no HQ on your side, so no armory: you get your kit back)
     const own = g.forts ? g.forts.list.filter((f) => f.owner === 'ally') : [];
     const f = own.sort((a, b) => Math.hypot(a.cx - p.pos.x, a.cz - p.pos.z) - Math.hypot(b.cx - p.pos.x, b.cz - p.pos.z))[0];
     const at = f ? { x: f.center.x, y: f.base + 1, z: f.center.z } : (this.spawn || g.world.spawn);
     p.pos.set(at.x, at.y + 0.2, at.z); p.vel.set(0, 0, 0);
     p.health = 100; g.breath = 20; g.hud.dirtyHotbar = true;
     g.hud.bigMessage(t('net.warDied'), t('net.warDiedSub'));
+  }
+  // online War: a rifle, a pistol, a knife and two grenades
+  giveKit() {
+    const g = this.game;
+    for (const [id, n] of [['rifle', 1], ['pistol', 1], ['knife', 1], ['grenade', 2]]) if (g.count(id) < n) g.give(id, n - g.count(id), true);
+    g.hud.dirtyHotbar = true;
+  }
+  ownHq() { const g = this.game; return !!(g.forts && g.forts.list.some((f) => f.owner === 'ally')); }
+  // (host, open world) you leave for another country: your friends come with you
+  sendTravel(next) { this.toAll({ t: 'travel', cfg: next.cfg, edits: next.edits || null }); }
+  // a trip (or the host's): the old map's things go; the next map attaches again
+  leaveMap() {
+    for (const P of this.players.values()) { this.dropAvatar(P); P.st = null; P.pos = null; P.seen = 0; }      // (positions from the old map mean nothing on the next)
+    for (const m of this.bagMeshes.values()) m.removeFromParent();
+    this.bagMeshes.clear(); this.bags = [];
+    for (const d of this.decoyList()) this.dropDecoy(d);
+    this.game = null; this.waiting = []; this.out = [];
   }
   // (host) where a joining friend starts: with you (co-op, your team), or at an HQ of the other side
   teamSpawn(team) {

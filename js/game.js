@@ -1123,6 +1123,7 @@ export class Game {
       lost = carried;
     }
     this.respawn();
+    if (this.net && this.net.mode === 'war') { this.net.died({}, this.player.pos); if (!this.net.ownHq()) this.net.giveKit(); }      // (online: the kill goes round; no HQ, so your kit back)
     this.player.health = 100; this.breath = AIR;
     this.scopeView.close();
     this.enemies.playerDied();

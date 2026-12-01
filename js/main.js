@@ -148,7 +148,7 @@ class App {
     const net = new Net(this);
     const code = await net.startHost({ name, pvp, mode, coop });
     this.net = net;
-    if (mode === 'war') await this.newGame({ side, difficulty: 'medium', name: 'Online', gameType: 'battle', battle });
+    if (mode === 'war') await this.newGame(battle === 'open' ? { side, difficulty: 'medium', name: t('net.onlineWorld'), gameType: 'open' } : { side, difficulty: 'medium', name: 'Online', gameType: 'battle', battle });
     else this.startSiege(false);
     return code;
   }
@@ -163,7 +163,7 @@ class App {
         await loadWar();
         stopFolk();
         const other = (s) => (s === 'axis' ? 'allies' : 'axis'), side = m.team === 'enemy' ? other(m.cfg.side) : m.cfg.side, now = Date.now();
-        await this.startGame({ v: SAVE_FORMAT, id: 'battle', name: 'Online', created: now, updated: now, followers: 0, cfg: Object.assign({}, m.cfg, { side }), edits: m.edits,
+        await this.startGame({ v: SAVE_FORMAT, id: m.cfg.gameType === 'battle' ? 'battle' : 'online-world', name: 'Online', created: now, updated: now, followers: 0, cfg: Object.assign({}, m.cfg, { side }), edits: m.edits,
           player: { x: m.spawn.x, y: m.spawn.y, z: m.spawn.z, yaw: 0, pitch: 0, health: 100, hunger: 100 } });
         return;
       }
@@ -172,6 +172,18 @@ class App {
       stopFolk();
       await this.startGame(Object.assign({ id: 'siege-online', name: 'Online' }, m.save, { cfg, edits: m.edits }));
     } catch (e) { net.close(); this.net = null; throw e; }
+  }
+  // (guest, online open world) the host left for another country: the same trip here
+  async netTravel(m) {
+    const net = this.net;
+    if (!net || !net.guest) return;
+    const g = this.game;
+    net.leaveMap();
+    if (g) { g.dispose(); this.game = null; }
+    document.body.classList.remove('ingame'); this.input.enabled = false; this.input.exitLock(); this.ui.hide();
+    const other = (s) => (s === 'axis' ? 'allies' : 'axis'), side = net.team === 'enemy' ? other(m.cfg.side) : m.cfg.side, now = Date.now();
+    net.spawn = null;
+    await this.startGame({ v: SAVE_FORMAT, id: 'online-world', name: 'Online', created: now, updated: now, followers: 0, cfg: Object.assign({}, m.cfg, { side }), edits: m.edits });
   }
   stopOnline() { if (this.net) { this.net.close(); this.net = null; } }
 
@@ -233,6 +245,7 @@ class App {
       player: null, followers: Math.min(take, 16), arrival: { by }, worlds, campaign: C.state, weather: null,
     });
     writeSave(Object.assign({}, next, { arrival: { by: 'hq' } }));
+    if (this.net && this.net.host) { this.net.sendTravel(next); this.net.leaveMap(); }      // (online: your friends come along)
     g.dispose(); this.game = null;
     document.body.classList.remove('ingame');
     this.input.enabled = false; this.input.exitLock();
@@ -320,6 +333,7 @@ class App {
   saveGame(quiet) {
     if (!this.game) return;
     if (this.game.battle || this.game.vwar) return;     // battles, tank battles and dogfights are never saved
+    if (this.game.net && this.game.net.guest && !this.game.town) return;      // (a friend's War world is theirs to save)
     this.game.flushStats();
     const ok = this.game.town ? this.game.town.save() : writeSave(this.game.toSave());
     if (!quiet || !ok) this.game.hud.toast(t(ok ? 'hud.saved' : 'hud.saveFail'));

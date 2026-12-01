@@ -104,6 +104,7 @@ export class Campaign {
   update(dt) {
     const g = this.game;
     if (this.state.over) return;
+    if (g.net && g.net.guest) return;              // (online: the host's game runs the war; you play in it)
     // the strength of the player's own squad counts toward this country's garrison
     this.checkT -= dt;
     if (this.checkT <= 0) { this.checkT = 2; this.checkCountry(); }
