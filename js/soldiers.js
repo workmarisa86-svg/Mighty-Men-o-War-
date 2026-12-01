@@ -397,6 +397,8 @@ export class Enemies {
     const w = this.game.world;
     const bx = Math.floor(x), bz = Math.floor(z);
     if (bx < 1 || bz < 1 || bx >= w.W - 1 || bz >= w.D - 1) return null;
+    const rs = w.roadSurface ? w.roadSurface(x, z) : null;          // (on a road: its smooth surface)
+    if (rs != null && Math.abs(rs - y) < 3) return rs;
     for (let yy = Math.floor(y) + 1; yy >= Math.floor(y) - 2; yy--) {
       const b = w.get(bx, yy, bz);
       if (b === B.WATER) return null;

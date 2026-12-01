@@ -207,6 +207,9 @@ export class Player {
       if (this.moveAxis(world, rafts, 'z', v.z * sdt) && !this.wadeStep(world, rafts, 'z', v.z * sdt)) { v.z = 0; this.blockedH = true; }
       if (guard && !this.hasSupport(world, rafts, p.x, p.z)) { p.z = oz; v.z = 0; }
     }
+    // War roads: you walk on the smooth road surface, not the blocks under it (roads.js)
+    const rs = !this.flying && world.roadSurface ? world.roadSurface(p.x, p.z) : null;
+    if (rs != null && v.y <= 0.01 && p.y < rs + 0.06 && p.y > rs - 1.6) { p.y = rs; v.y = 0; this.onGround = true; }
     if (!this.onGround && v.y <= 0 && this.hasSupport(world, rafts, p.x, p.z)) this.onGround = true;
     if (this.flying && this.onGround && it.crouchHeld) this.flying = false;
 

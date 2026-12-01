@@ -166,7 +166,7 @@ export function generate(world) {
       if (water[k]) { if ((x + z) % 4 === 0) for (let yy = tops[k] + 1; yy < y; yy++) world.data[world.idx(x, yy, z)] = B.LOG; }
       for (let yy = y + 1; yy <= y + 4; yy++) world.data[world.idx(x, yy, z)] = B.AIR;
     }
-    world.roads = R.roads; world.roadMask = R.mask; world.roadY = R.roadY;
+    world.roads = R.roads; world.roadMask = R.mask; world.roadY = R.roadY; world.roadI = R.roadI; world.roadPt = R.ptI;
   } else { world.roads = []; world.roadMask = null; world.roadY = null; }
 
   // --- iron ----------------------------------------------------------------

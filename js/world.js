@@ -1,5 +1,6 @@
 // Voxel world storage, edits (for saving) and ray casting.
 import { CHUNK, WORLD_H } from './config.js';
+import { roadSurfaceAt } from './roads.js';
 import { B, SOLID } from './blocks.js';
 
 export class World {
@@ -43,6 +44,8 @@ export class World {
     }
     return false;
   }
+  // the smooth road surface at x, z (roads.js), or null off the road
+  roadSurface(x, z) { return roadSurfaceAt(this, x, z); }
   isLocked(x, y, z) { return this.inside(x, y, z) && this.locked[this.idx(x, y, z)] === 1; }
   solidAt(x, y, z) { return SOLID[this.get(x, y, z)] === 1; }
 
