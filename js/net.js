@@ -427,7 +427,7 @@ export class Net {
       // (after a trip: you arrive beside the host, or at your side's HQ in versus)
       this.snapT -= dt;
       const H = this.players.get('H');
-      if (this.team === 'ally' && H && H.st) { g.player.pos.set(H.st[0] + 1.5, H.st[1] + 0.5, H.st[2] + 1.5); g.player.vel.set(0, 0, 0); this.snapT = 0; }
+      if (this.team === 'ally' && H && H.st && Math.hypot(H.st[0] - g.player.pos.x, H.st[2] - g.player.pos.z) > 10) { g.player.pos.set(H.st[0] + 1.5, H.st[1] + 0.5, H.st[2] + 1.5); g.player.vel.set(0, 0, 0); }     // (for a few seconds: the host may still be landing)
       else if (this.team !== 'ally' && g.forts) { const f = g.forts.list.find((x) => x.owner === 'ally'); if (f) { g.player.pos.set(f.center.x, f.base + 1.2, f.center.z); this.snapT = 0; } }
     }
     this.updateAvatars(dt);
