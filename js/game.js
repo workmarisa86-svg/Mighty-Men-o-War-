@@ -1126,6 +1126,7 @@ export class Game {
   // Every death starts with the slow-motion fall (see injury.js); then dieNow.
   die(cause) {
     if (this.dead || this.dying) return;
+    this.inv.counts.gasmask = 0; this.hud.dirtyHotbar = true;      // (a gas mask is lost when you die: make another at a campfire)
     if (this.player.car) this.vehicles.exit(true);
     if (this.player.riding && this.horses) this.horses.dismount(true);
     this.scopeView.close();

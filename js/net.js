@@ -329,6 +329,8 @@ export class Net {
         if (g.forts) g.forts.netOwners(m.forts, this.flip);
         return;
       case 'travel': this.travelChoice(m); return;
+      case 'warFinal': g.hud.bigMessage(t('war.final', { side: t('side.' + m.side) }), t(m.win === this.team ? 'war.finalWin' : 'war.finalLose')); sfx.siren && sfx.siren(); return;
+      case 'warEnd': if (g.campaign) g.campaign.state.over = 'done'; g.app.openPanel('warEnd', { win: m.win === this.team }); return;
       case 'travelReq': if (this.host) this.travelAsk(c.pid, m.to, m.by); return;
       case 'rejoin': if (this.host) this.rejoin(c); return;
       // a friend's training camp and night raids: the host's game keeps the numbers (campaign.js)
@@ -440,6 +442,17 @@ export class Net {
   update(dt) {
     const g = this.game;
     if (!g || this.closed) return;
+    // online War: your side holds no HQ in this country (no armory, no map): unlimited supplies until it takes one
+    if (this.mode === 'war' && g.forts && !g.town) {
+      this.supT = (this.supT || 0) - dt;
+      if (this.supT <= 0) {
+        this.supT = 2;
+        const none = !this.ownHq();
+        if (none) { this.fullKit(); if (!this.supNoted) { this.supNoted = true; g.hud.toast(t('net.noHqSupply'), 'warn'); } }
+        else if (this.supNoted) { this.supNoted = false; g.hud.toast(t('net.hqTaken')); }
+      }
+      if (this.host) this.finalCheck();
+    }
     if (this.out.length) { const c = this.out; this.out = []; this.send({ t: 'bl', c }); }
     this.sendT -= dt;
     if (this.sendT <= 0) {
@@ -667,6 +680,27 @@ export class Net {
     const g = this.game;
     for (const [id, n] of [['rifle', 1], ['pistol', 1], ['knife', 1], ['grenade', 2]]) if (g.count(id) < n) g.give(id, n - g.count(id), true);
     g.hud.dirtyHotbar = true;
+  }
+  // everything a soldier carries, topped up (no HQ of your side here)
+  fullKit() {
+    const g = this.game;
+    let gave = false;
+    for (const [id, n] of [['rifle', 1], ['smg', 1], ['pistol', 1], ['sniper', 1], ['knife', 1], ['grenade', 8], ['smoke', 4], ['gasbomb', 3], ['tnt', 3], ['helmet', 1], ['vest', 1]]) if (g.count(id) < n) { g.give(id, n - g.count(id), true); gave = true; }
+    if (g.combat && g.combat.mag) for (const k of Object.keys(g.combat.mag)) delete g.combat.mag[k];      // (full magazines)
+    if (gave) g.hud.dirtyHotbar = true;
+  }
+  // (host, Versus open world) one side holds every country: the war ends when its enemies are killed
+  finalCheck() {
+    const g = this.game, C = g.campaign;
+    if (!C || this.coop || !C.state.final || C.state.over) return;
+    const win = C.state.final;                                // 'ally' or 'enemy' (as the host sees it)
+    const foes = [['H', this.team, g.dead || g.dying], ...[...this.players.values()].map((P) => [P.id, this.teamOf(P.id), !!(P.st && (P.st[6] & 4))])].filter((x) => x[1] !== win);
+    const K = C.state.finalKilled || (C.state.finalKilled = {});
+    for (const [id, , dead] of foes) if (dead) K[id] = 1;
+    if (foes.length && !foes.every(([id]) => K[id])) return;
+    C.state.over = win === 'ally' ? 'win' : 'lose';
+    this.toAll({ t: 'warEnd', win });
+    g.app.openPanel('warEnd', { win: win === this.team });
   }
   ownHq() { const g = this.game; return !!(g.forts && g.forts.list.some((f) => f.owner === 'ally')); }
   // (friend) the host is leaving for another country: go with them, or stay and play this one on your own
