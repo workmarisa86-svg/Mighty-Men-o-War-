@@ -337,6 +337,12 @@ const V = new THREE.Vector3(), V2 = new THREE.Vector3(), V3 = new THREE.Vector3(
 const BX = new THREE.Vector3(), BY = new THREE.Vector3(), BZ = new THREE.Vector3(), MB = new THREE.Matrix4();
 const lerp = (a, b, k) => a + (b - a) * k;
 
+let maskMats = null;
+const MASK_MATS = () => maskMats || (maskMats = {
+  rubber: new THREE.MeshLambertMaterial({ color: 0x3b3d35 }), strap: new THREE.MeshLambertMaterial({ color: 0x2a2a24 }),
+  glass: new THREE.MeshLambertMaterial({ color: 0x9fb4ac, emissive: 0x18221e, transparent: true, opacity: 0.85 }),
+  metal: new THREE.MeshLambertMaterial({ color: 0x5c6052 }), dark: new THREE.MeshLambertMaterial({ color: 0x33362e }),
+});
 export class Character {
   constructor(faction, type, skin = Math.floor(Math.random() * SKINS.length)) {
     const v = variant(faction, type, skin);
@@ -374,6 +380,25 @@ export class Character {
     this.s = { crouch: 0, aim: 0, run: 0, lean: 0, look: 0, pitch: 0, kick: 0, swim: 0 };
   }
 
+  // a gas mask (gas bombs, explosives.js): a rubber face piece, two round glass eyepieces in
+  // metal rims, a speaking valve and a ribbed filter canister at the chin, straps round the head
+  setMask(on) {
+    if (on && !this.mask) {
+      const M = MASK_MATS(), G = new THREE.Group(), add = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; G.add(m); return m; };
+      add(new THREE.SphereGeometry(0.1, 12, 10), M.rubber, 0, 0.12, -0.075).scale.set(1.08, 1.12, 0.62);
+      for (const s of [-1, 1]) {
+        add(new THREE.CylinderGeometry(0.034, 0.034, 0.02, 14), M.glass, s * 0.046, 0.165, -0.128, Math.PI / 2);
+        add(new THREE.TorusGeometry(0.035, 0.007, 6, 16), M.metal, s * 0.046, 0.165, -0.138);
+        add(new THREE.BoxGeometry(0.012, 0.022, 0.2), M.strap, s * 0.108, 0.17, -0.01);
+      }
+      add(new THREE.BoxGeometry(0.2, 0.022, 0.012), M.strap, 0, 0.19, 0.105);
+      add(new THREE.CylinderGeometry(0.026, 0.03, 0.04, 10), M.rubber, 0, 0.085, -0.15, Math.PI / 2);
+      const can = add(new THREE.CylinderGeometry(0.045, 0.045, 0.12, 14), M.metal, 0, 0.035, -0.18, 0.55);
+      for (const k of [-0.035, 0, 0.035]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.008, 14), M.dark); r.position.y = k; can.add(r); }
+      this.mask = G; this.head.add(G);
+    }
+    if (this.mask) this.mask.visible = !!on;
+  }
   setWeapon(id) {
     if (id === this.weapon) return;
     this.weapon = id;
