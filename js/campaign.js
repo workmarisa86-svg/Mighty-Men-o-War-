@@ -8,7 +8,7 @@
 // small bonus for the trenches, sandbags and wire you built there).
 // Soldiers defeated in a country come back in another country their side
 // holds and join its garrison; a side with nowhere left loses them.
-import { COUNTRIES, COUNTRY, START_GARRISON, PLAYER_START, WIN_RULE, ATTACK_EVERY, WEATHER } from './countries.js';
+import { COUNTRIES, COUNTRY, START_GARRISON, PLAYER_START, WIN_RULE, ATTACK_EVERY, WEATHER, CAMP } from './countries.js';
 import { DIFF } from './config.js';
 import { B } from './blocks.js';
 import { t } from './i18n.js';
@@ -41,6 +41,8 @@ export class Campaign {
     this.alertEl = null;
   }
   get here() { return this.state.countries[this.id]; }
+  // the training camps' store (camp.js): food per side, progress per country, men on their way
+  get camp() { const S = this.state; return S.camp || (S.camp = { food: { allies: 40, axis: 40 }, prog: {}, incoming: [], trained: { allies: 0, axis: 0 } }); }
   rec(id) { return this.state.countries[id]; }
   factionOf(side) { return side === this.side ? 'ally' : 'enemy'; }
   sideOf(faction) { return faction === 'ally' ? this.side : this.foe; }
@@ -107,7 +109,7 @@ export class Campaign {
     if (g.net && g.net.guest) return;              // (online: the host's game runs the war; you play in it)
     // the strength of the player's own squad counts toward this country's garrison
     this.checkT -= dt;
-    if (this.checkT <= 0) { this.checkT = 2; this.checkCountry(); }
+    if (this.checkT <= 0) { this.checkT = 2; this.checkCountry(); this.train(2); }
     // the enemy's offensive
     this.state.attackT -= dt;
     if (this.state.attackT <= 0 && !this.state.attack) {
@@ -247,6 +249,84 @@ export class Campaign {
   // bonus when an attack here is decided from the numbers
   noteBuilt(id) { if (id === B.SANDBAG || id === B.WIRE) this.here.built = Math.min(60, this.here.built + 1); }
   noteDug() { this.here.built = Math.min(60, this.here.built + 0.2); }
+
+  // ---- training camps: every headquarters trains recruits -----------------
+  // Each HQ a side holds feeds its store (more HQs, more food) and trains
+  // men for its country; fed recruits (food in the store) train twice as
+  // fast. A country holds up to 30 men per HQ. The enemy's camps work the same way.
+  hqsHeld(id, side) {
+    if (id === this.id && this.game.forts) return this.game.forts.list.filter((f) => f.owner === this.factionOf(side)).length;
+    const r = this.rec(id);
+    return r.hq ? r.hq.filter((x) => x === side).length : r.owner === side ? COUNTRY[id].hqs : 0;
+  }
+  trainRate(id, side) {
+    const h = this.hqsHeld(id, side), C = this.camp;
+    if (!h || (this.rec(id).gar[side] || 0) >= h * CAMP.cap) return 0;
+    // (the enemy's camps train slower on easier levels)
+    const foeMul = side === this.side ? 1 : ({ beginner: 0.25, easy: 0.35, medium: 0.5, hard: 0.75, impossible: 1 }[this.cfg.difficulty] || 0.5);
+    return h / CAMP.secs * (C.food[side] >= 1 ? CAMP.fed : 1) * foeMul;           // men per second
+  }
+  train(dt) {
+    const C = this.camp, g = this.game;
+    for (const side of [this.side, this.foe]) {
+      let hq = 0;
+      for (const c of COUNTRIES) hq += this.hqsHeld(c.id, side);
+      C.food[side] = Math.min(CAMP.foodMax, (C.food[side] || 0) + hq * CAMP.foodPerHq * dt);
+      for (const c of COUNTRIES) {
+        const rate = this.trainRate(c.id, side);
+        if (!rate) continue;
+        const P = C.prog[c.id] || (C.prog[c.id] = {});
+        P[side] = (P[side] || 0) + rate * dt;
+        while (P[side] >= 1) {
+          P[side] -= 1;
+          if (C.food[side] >= 1) C.food[side] -= CAMP.foodPerMan;
+          this.rec(c.id).gar[side] = (this.rec(c.id).gar[side] || 0) + 1;
+          C.trained[side] = (C.trained[side] || 0) + 1;
+          // here: the new man steps out of the camp and joins the HQ's garrison
+          if (c.id === this.id) this.spawnHere(this.factionOf(side), 1);
+        }
+      }
+    }
+    // men called from another country (the world map): they arrive after a while
+    for (const m of C.incoming) m.t -= dt;
+    for (const m of C.incoming.filter((q) => q.t <= 0)) {
+      this.rec(m.to).gar[this.side] = (this.rec(m.to).gar[this.side] || 0) + m.n;
+      if (m.to === this.id) {
+        const joined = this.spawnHere('ally', m.n, true);
+        g.hud.bigMessage(t('camp2.arrived', { n: m.n, from: t('cname.' + m.from) }), joined ? t('camp2.arrivedSub') : '');
+        sfx.done();
+      }
+    }
+    C.incoming = C.incoming.filter((q) => q.t > 0);
+  }
+  // live soldiers for a side here, up to the field size (the rest wait as numbers)
+  spawnHere(faction, n, toPlayer = false) {
+    const g = this.game, E = g.enemies;
+    if (!E || E.proxy || !E.enabled) return 0;
+    const alive = E.list.filter((s) => s.alive && s.faction === faction).length;
+    const room = Math.max(0, fieldCap(this.cfg.difficulty, faction) + 8 - alive);
+    const k = Math.min(n, room);
+    if (!k) return 0;
+    const own = g.forts.list.filter((f) => f.owner === faction);
+    const p = g.player.pos;
+    const f = own.sort((a, b) => Math.hypot(a.cx - p.x, a.cz - p.z) - Math.hypot(b.cx - p.x, b.cz - p.z))[0];
+    if (f) { E.garrison(f, faction, k); return k; }
+    if (faction !== 'ally' || !toPlayer) return 0;
+    // no HQ of yours here: they come to you and join your squad
+    const room2 = Math.max(0, 16 - E.followers().length), m = Math.min(k, room2);
+    for (let i = 0; i < m; i++) { const s = E.add('ally', 'rifleman', p.x + (Math.random() - 0.5) * 6, p.y, p.z + 2 + Math.random() * 3, E.psq, true); s.setRole('follow'); }
+    return m;
+  }
+  // call men from another country of yours to this one (the world map)
+  callMen(from, n) {
+    const r = this.rec(from), C = this.camp;
+    n = Math.max(0, Math.min(n, (r.gar[this.side] || 0) - 4));
+    if (!n || from === this.id) return 0;
+    r.gar[this.side] -= n;
+    C.incoming.push({ from, to: this.id, n, t: CAMP.callSecs });
+    return n;
+  }
+  callable(from) { return from === this.id || this.rec(from).owner !== this.side ? 0 : Math.max(0, Math.min(30, (this.rec(from).gar[this.side] || 0) - 4)); }
 
   // soldiers you can take along from here (some always stay as garrison)
   available() {

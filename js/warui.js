@@ -1,11 +1,13 @@
 // War, Stage 2 screens: the world map (opened from the war-map table in
 // the officer's room), the armory, the battle list and the end screens.
 import { t } from './i18n.js';
-import { COUNTRIES, COUNTRY, WEATHER, BATTLES, BATTLE, LANDS } from './countries.js';
+import { COUNTRIES, COUNTRY, WEATHER, BATTLES, BATTLE, LANDS, CAMP } from './countries.js';
 import { flagURL } from './nations.js';
 import { OWNER_COLORS } from './minimap.js';
 import { battlesDone } from './battle.js';
 import { sfx } from './audio.js';
+import { carryCap, titleKey } from './record.js';
+import { ITEMS } from './items.js';
 import { M, loadWar } from './modes.js';     // War's own code and the map shapes load with a War game
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -44,7 +46,9 @@ export function installWarUI(UI) {
     this.mapView = eu ? 'eu' : 'world';
     const fill = (id) => (C.rec(id).owner === me ? OWNER_COLORS.ally : OWNER_COLORS.enemy);
     const shapes = COUNTRIES.map((c) => `<g class="ctry ${c.id === sel ? 'sel' : ''}" data-c="${c.id}">${MAP_SHAPES[c.id].map((r) => `<path d="${ring(r)}" fill="${fill(c.id)}"/>`).join('')}</g>`).join('');
-    const labels = COUNTRIES.map((c) => { const [x, y] = labelAt(MAP_SHAPES[c.id]); return `<text x="${x}" y="${y}" class="${c.id === here ? 'here' : ''} ${EUROPE.includes(c.id) ? 'eu-l' : ''}">${esc(t('cname.' + c.id))}${c.id === here ? ' ★' : ''}</text>`; }).join('');
+    // online: everyone plays in the host's country (they travel together): marked with the players' names
+    const net = g.net, players = net ? [net.name, ...[...net.players.values()].map((P) => P.name)].filter(Boolean) : [];
+    const labels = COUNTRIES.map((c) => { const [x, y] = labelAt(MAP_SHAPES[c.id]); return `<text x="${x}" y="${y}" class="${c.id === here ? 'here' : ''} ${EUROPE.includes(c.id) ? 'eu-l' : ''}">${esc(t('cname.' + c.id))}${c.id === here ? ' ★' : ''}${c.id === here && players.length > 1 ? ' 👥' + players.length : ''}</text>`; }).join('');
     const land = MAP_SHAPES.land.map((r) => `<path d="${ring(r)}"/>`).join('');
     const svg = `<svg class="wmap ${eu ? 'eu' : ''}" viewBox="${eu ? EU_BOX : `0 0 ${MAP_W} ${MAP_H}`}" preserveAspectRatio="xMidYMid meet"><rect width="${MAP_W}" height="${MAP_H}" class="sea"/><g class="neutral">${land}</g>${shapes}<g class="labels">${labels}</g></svg>`;
     // the chosen country's panel
@@ -59,6 +63,8 @@ export function installWarUI(UI) {
     const lo = all ? Math.max(squadN, Math.min(10, avail)) : squadN, hi = all ? Math.max(lo, Math.min(30, avail)) : squadN;
     const n = Math.max(lo, Math.min(hi, this.mapN || Math.min(20, hi)));
     const go = sel !== here;
+    // men of yours in another country can be called here (and left here)
+    const callN = net && net.guest ? 0 : C.callable(sel), incoming = C.camp.incoming.filter((m) => m.to === here);
     const info = `<div class="cinfo">
       <div class="chead"><img src="${flagURL(c.id)}" alt=""><h3>${esc(t('cname.' + sel))}</h3>
         <span class="wx" title="${esc(wxName(c.climate))}">${wx.icon}</span><span class="muted small">${esc(wxName(c.climate))}</span></div>
@@ -73,6 +79,11 @@ export function installWarUI(UI) {
       <div class="row"><button class="btn primary" data-go="plane">✈ ${t('wm.plane')}</button>
         <button class="btn" data-go="boat" ${c.coast ? '' : 'disabled'}>⚓ ${t('wm.boat')}</button></div>
       ${c.coast ? '' : `<p class="muted small">${t('wm.noCoast')}</p>`}` : ''}
+      ${callN > 0 ? `<div class="bring"><p><b>${t('wm.callTitle')}</b></p><label>${t('wm.callN')}: <b id="cval">${Math.min(10, callN)}</b></label>
+        <input type="range" id="crange" min="1" max="${callN}" value="${Math.min(10, callN)}"><p class="muted small">${t('wm.callHint', { s: CAMP.callSecs })}</p>
+        <div class="row"><button class="btn" id="callmen">${t('wm.callGo', { name: t('cname.' + here) })}</button></div></div>` : ''}
+      ${sel === here && incoming.length ? `<p class="small">${incoming.map((m) => t('wm.incoming', { n: m.n, from: t('cname.' + m.from), s: Math.ceil(m.t) })).join('<br>')}</p>` : ''}
+      ${sel === here && players.length > 1 ? `<p class="small">👥 ${t('wm.playersHere', { names: players.map(esc).join(', ') })}</p>` : ''}
       ${defend ? `<p class="warn small">${t('wm.defendHint')}</p>` : ''}
     </div>`;
     const chips = `<div class="seg tabs wview"><button data-v="world" class="${eu ? '' : 'on'}">${t('wm.world')}</button><button data-v="eu" class="${eu ? 'on' : ''}">${t('wm.europe')}</button></div>
@@ -83,6 +94,11 @@ export function installWarUI(UI) {
     panel.classList.add('worldpanel');
     panel.querySelectorAll('.ctry').forEach((el) => el.addEventListener('click', () => { this.show('worldmap', { focus: el.dataset.c, defend }); }));
     panel.querySelectorAll('[data-who]').forEach((b) => b.onclick = () => { this.mapAll = b.dataset.who === 'all'; this.mapN = null; this.show('worldmap', { focus: sel, defend, view: this.mapView }); });
+    const cr = panel.querySelector('#crange');
+    if (cr) {
+      cr.oninput = () => { panel.querySelector('#cval').textContent = cr.value; };
+      panel.querySelector('#callmen').onclick = () => { const n = C.callMen(sel, +cr.value); if (n) { g.hud.toast(t('wm.called', { n, from: t('cname.' + sel), s: CAMP.callSecs })); sfx.done(); } this.show('worldmap', { focus: here, view: this.mapView }); };
+    }
     const rg = panel.querySelector('#nrange');
     if (rg) rg.oninput = () => { this.mapN = +rg.value; panel.querySelector('#nval').textContent = rg.value; };
     panel.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => {
@@ -96,17 +112,59 @@ export function installWarUI(UI) {
   P.r_armory = function () {
     const g = this.app.game;
     const stock = [['rifle', 1], ['smg', 1], ['pistol', 1], ['spistol', 1], ['sniper', 1], ['grenade', 4], ['smoke', 2], ['tnt', 3], ['helmet', 1], ['vest', 1]];
-    const rows = stock.map(([id, k]) => `<div class="shop-row"><span>${t('item.' + id)} ×${k}</span><b>${g.count(id)}</b>
+    const rows = stock.map(([id, k]) => `<div class="shop-row"><span>${t('item.' + id)} ×${k}</span><b>${g.count(id)} / ${carryCap(id, g.record ? g.record.level : 1)}</b>
       <button class="btn small primary" data-take="${id}" data-k="${k}">${t('hq.take')}</button></div>`).join('');
-    const panel = this.panel(t('hq.armory'), `<p class="muted small">${t('hq.armoryNote')}</p><div class="menu"><button class="btn primary" id="rearm">${t('hq.rearm')}</button></div><div class="shop">${rows}</div>`, { wide: true, onBack: () => this.app.closePanel() });
+    // what you can carry grows with your War rank (record.js)
+    const L = g.record ? g.record.level : 1, capOf = (id) => carryCap(id, L);
+    const carry = `<p class="small">${t('hq.carry', { rank: g.record ? t(titleKey(g.record.title().id, true)) : '', g: capOf('grenade'), s: capOf('smoke'), x: capOf('tnt') })}</p>`;
+    const panel = this.panel(t('hq.armory'), `<p class="muted small">${t('hq.armoryNote')}</p>${carry}<div class="menu"><button class="btn primary" id="rearm">${t('hq.rearm')}</button></div><div class="shop">${rows}</div>`, { wide: true, onBack: () => this.app.closePanel() });
     // Re-arm: everything at once, up to what you can carry (after a death, one tap)
-    panel.querySelector('#rearm').onclick = () => { for (const [id, k] of stock) { const cap = { grenade: 8, smoke: 4, tnt: 6 }[id] || 1; if (g.count(id) < cap) g.give(id, Math.min(k, cap - g.count(id)), true); } g.hud.dirtyHotbar = true; sfx.done(); this.show('armory'); };
+    panel.querySelector('#rearm').onclick = () => { for (const [id] of stock) { const cap = capOf(id); if (g.count(id) < cap) g.give(id, cap - g.count(id), true); } g.hud.dirtyHotbar = true; sfx.done(); this.show('armory'); };
     panel.querySelectorAll('[data-take]').forEach((b) => b.onclick = () => {
       const id = b.dataset.take, k = +b.dataset.k;
-      const cap = { grenade: 8, smoke: 4, tnt: 6 }[id] || 1;
+      const cap = capOf(id);
       if (g.count(id) >= cap) { g.hud.toast(t('hq.full')); sfx.error(); return; }
       g.give(id, Math.min(k, cap - g.count(id))); g.hud.dirtyHotbar = true; sfx.pickup ? sfx.pickup() : sfx.done();
       this.show('armory');
+    });
+  };
+
+  // ---- the training camp (aim at the drill sergeant in an HQ of yours) -------
+  P.r_camp = function () {
+    const g = this.app.game, C = g.campaign;
+    if (!C) { this.app.closePanel(); return; }
+    const me = C.side, K = C.camp, here = C.id;
+    const h = C.hqsHeld(here, me), gar = C.here.gar[me] || 0, cap = h * CAMP.cap;
+    const rate = C.trainRate(here, me), fed = K.food[me] >= 1;
+    const mins = rate ? (1 / rate / 60).toFixed(1) : null;
+    const prog = Math.round((((K.prog[here] || {})[me]) || 0) * 100);
+    const food = Math.floor(K.food[me] || 0);
+    // food you carry that the camp's cooks take (cooked meat feeds most)
+    const foods = Object.keys(g.inv.counts).filter((id) => g.count(id) > 0 && ITEMS[id] && ITEMS[id].food);
+    const worth = (id) => Math.max(1, Math.round(ITEMS[id].food / 9));
+    const give = foods.length ? `<div class="shop">${foods.map((id) => `<div class="shop-row"><span>${t('item.' + id)} ×${g.count(id)}</span><b>+${worth(id) * g.count(id)}</b><button class="btn small primary" data-give="${id}">${t('camp2.give')}</button></div>`).join('')}</div>` : `<p class="muted small">${t('camp2.noFood')}</p>`;
+    const squad = g.enemies.followers();
+    const promo = squad.length ? `<div class="shop">${squad.map((s, i) => { const v = s.vet || 0, cost = CAMP.promote[v]; return `<div class="shop-row"><span>${esc(s.name)}</span><b>${'★'.repeat(v) || '—'}</b>${v < 3 ? `<button class="btn small" data-pro="${i}" ${food >= cost ? '' : 'disabled'}>${t('camp2.promoteBtn', { n: cost })}</button>` : `<span class="muted small">${t('camp2.max')}</span>`}</div>`; }).join('')}</div>` : `<p class="muted small">${t('camp2.noSquad')}</p>`;
+    const body = `<p class="muted small">${t('camp2.intro')}</p>
+      <p>${t('camp2.status', { hq: h, men: gar, cap })}</p>
+      <p>${rate ? t('camp2.rate', { m: mins }) + ' · ' + t(fed ? 'camp2.fed' : 'camp2.hungry') : t('camp2.full')}</p>
+      <div style="height:8px;background:rgba(255,255,255,.12);border-radius:4px;overflow:hidden;margin:4px 0 10px"><i style="display:block;height:100%;width:${prog}%;background:#8fd26a"></i></div>
+      <h4>${t('camp2.foodTitle')}: ${food} / ${CAMP.foodMax}</h4><p class="muted small">${t('camp2.foodHint')}</p>${give}
+      <h4>${t('camp2.promoteTitle')}</h4><p class="muted small">${t('camp2.promoteHint')}</p>${promo}
+      <p class="muted small">${t('camp2.trained', { n: K.trained[me] || 0 })}</p>`;
+    const panel = this.panel(t('camp2.title'), body, { wide: true, onBack: () => this.app.closePanel() });
+    panel.querySelectorAll('[data-give]').forEach((b) => b.onclick = () => {
+      const id = b.dataset.give, n = g.count(id);
+      K.food[me] = Math.min(CAMP.foodMax, (K.food[me] || 0) + worth(id) * n);
+      g.take(id, n); g.hud.dirtyHotbar = true; sfx.done();
+      this.show('camp');
+    });
+    panel.querySelectorAll('[data-pro]').forEach((b) => b.onclick = () => {
+      const s = squad[+b.dataset.pro], cost = CAMP.promote[s.vet || 0];
+      if (!s || !s.alive || (K.food[me] || 0) < cost) return;
+      K.food[me] -= cost; g.enemies.promote(s);
+      g.hud.toast(t('camp2.promoted', { name: s.name })); sfx.done();
+      this.show('camp');
     });
   };
 

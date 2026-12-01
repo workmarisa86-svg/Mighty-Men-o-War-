@@ -398,7 +398,8 @@ export class Combat {
       this.shatter(block.x, block.y, block.z);
       block = g.world.raycast(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, W.range, true, 'bullet');
     }
-    const maxD = block ? block.dist : W.range;
+    // a shot into water still hits a swimmer just under the surface (it goes a little way in)
+    const maxD = block ? block.dist + (block.id === B.WATER ? 1.5 : 0) : W.range;
     const hit = this.target(eye, dir, maxD);
     let end;
     if (hit) {
@@ -406,7 +407,7 @@ export class Combat {
       const dmg = W.falloff ? W.damage * Math.max(0.15, 1 - (hit.dist || 0) / W.range) : W.damage;   // shotgun: strong close up
       this.applyHit(hit, dmg, { silent: !!W.silent, weapon: id, dist: hit.dist || 0 });
     } else {
-      end = eye.clone().addScaledVector(dir, maxD);
+      end = eye.clone().addScaledVector(dir, block ? block.dist : maxD);
       if (block) {
         g.particles.burst(end.x, end.y, end.z, BLOCKS[block.id].color, 5, 2, 0.4);
         if (block.id === B.TNT) g.explosives.shootTNT(block.x, block.y, block.z);

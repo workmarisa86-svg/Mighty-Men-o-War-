@@ -48,6 +48,8 @@ export class AimUse {
     const hit = w.raycast(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, BODY.reach);
     // army cars (War): drive one of your side's
     if (g.vehicles) { const vt = g.vehicles.aimTarget(eye, dir, hit ? hit.dist ?? 99 : 99); if (vt) return vt; }
+    // a training camp's drill sergeant (camp.js)
+    if (g.camp) { const ct = g.camp.aimTarget(eye, dir); if (ct) return ct; }
     // Town Life's own targets (people, horses, bodies, doors) come first
     // a crater under the crosshair: Fill is always offered (even with dynamite in hand)
     const crater0 = hit && g.explosives.craterAt(hit.x, hit.y, hit.z);

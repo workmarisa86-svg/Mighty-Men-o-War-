@@ -179,9 +179,10 @@ export class Game {
     // War: a tank battle or a dogfight instead of the infantry war (vehiclewar.js)
     this.vwar = !this.townMode && (this.cfg.gameType === 'tanks' || this.cfg.gameType === 'air') ? new VehicleWar(this) : null;
     this.paratroops = this.townMode ? null : new M.Paratroops(this);
+    this.camp = this.campaign && M.TrainCamp ? new M.TrainCamp(this) : null;       // training camps in the HQs (camp.js)
     this.forts = new Forts(this, save.forts);
     this.cabin = new Cabin(this, save.cabin);
-    this.enemies = new Enemies(this, { followers: save.followers });
+    this.enemies = new Enemies(this, { followers: save.followers, vets: save.vets });
     this.supplyT = 0;
     this.shake = 0;
     this.tntWarnT = 0;
@@ -358,6 +359,7 @@ export class Game {
       if (this.battle) this.battle.update(dt);
       if (this.vwar) this.vwar.update(dt);
       if (this.paratroops) this.paratroops.update(dt);
+      if (this.camp) this.camp.update(dt);
       if (this.horses) this.horses.update(dt);
       if (this.vehicles) this.vehicles.update(dt);
       this.collide.update();
@@ -1183,7 +1185,7 @@ export class Game {
       cfg: this.cfg, time: this.time, weather: this.weather,
       player: { x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw, pitch: p.pitch, health: p.health, hunger: p.hunger },
       inv: this.inv, stats: this.stats, pickups: this.pickups.toSave(),
-      forts: this.forts.toSave(), followers: this.enemies.followers().length,
+      forts: this.forts.toSave(), followers: this.enemies.followers().length, vets: this.enemies.followers().map((f) => f.vet || 0),
       rafts: this.rafts.map((r) => ({ x: r.x, z: r.z })), cars: this.vehicles ? this.vehicles.toSave() : undefined,
       edits: this.world.serializeEdits(), cabin: this.cabin.toSave(), mission: this.mission ? this.mission.toSave() : null,
       campaign: this.campaign ? this.campaign.state : undefined, worlds: this.save.worlds || {},
@@ -1201,6 +1203,7 @@ export class Game {
     if (this.vehicles) this.vehicles.dispose();
     if (this.vwar) this.vwar.dispose();
     if (this.paratroops) this.paratroops.dispose();
+    if (this.camp) this.camp.dispose();
     if (this.campaign) this.campaign.dispose();
     if (this.town) this.town.dispose();
     this.bubbles.dispose(); if (this.aimUse) this.aimUse.dispose();

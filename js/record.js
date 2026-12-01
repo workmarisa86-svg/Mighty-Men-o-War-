@@ -23,6 +23,9 @@ export const WAR_TITLES = [[1, 'private', '#c8c0a8'], [5, 'pfc', '#b8d890'], [10
   [25, 'lieutenant', '#b890ff'], [30, 'captain', '#f090e0'], [35, 'major', '#ff9a6a'], [40, 'colonel', '#ffd040'], [50, 'general', '#ffffff']];
 export const WAR_MEDALS = { wsharp: { stat: 'heads', at: [10, 50, 150, 400, 1000] }, wblade: { stat: 'knife', at: [5, 25, 75, 200, 500] }, grenadier: { stat: 'blast', at: [5, 25, 75, 200, 500] },
   wlong: { stat: 'longs', at: [5, 25, 75, 200, 500] }, conqueror: { stat: 'forts', at: [3, 10, 30, 75, 150] }, veteran: { stat: 'battles', at: [1, 5, 15, 30, 60] } };
+// War: how much you can carry from the armory grows with your rank (every 10 levels: more)
+export const CARRY = { grenade: [8, 2], smoke: [4, 1], tnt: [6, 1] };
+export function carryCap(id, level = 1) { const c = CARRY[id]; return c ? c[0] + c[1] * Math.floor(level / 10) : 1; }
 export const needFor = (L) => Math.round(40 * Math.pow(Math.max(0, L - 1), 1.7));
 export function levelOf(pts) { let L = 1; while (L < 50 && pts >= needFor(L + 1)) L++; return L; }
 export function titleOf(L, war = false) { const list = war ? WAR_TITLES : TITLES; let T = list[0]; for (const x of list) if (L >= x[0]) T = x; return { id: T[1], color: T[2] }; }
