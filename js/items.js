@@ -25,6 +25,7 @@ export const ITEMS = {
   meat_raw: { food: 15 },
   meat_cooked: { food: 45 },
   medkit: { heal: 50 },
+  foodcrate: {},                               // War: a supply truck's cargo (feeds your training camp when picked up)
   helmet: { armor: 0.15 },
   vest: { armor: 0.25 },
   scuba: { armor: 0, worn: true },     // unlimited air under water; lost when you are defeated
@@ -109,6 +110,11 @@ const WAR_ONLY = ['car', 'grenade', 'smoke', 'tnt', 'sandbag', 'wire', 'watchtow
 export function recipesFor(town) { return RECIPES.filter((r) => town ? !WAR_ONLY.includes(r.id) && !r.war : !r.town); }
 
 const ICON_DRAW = {
+  foodcrate(c) {
+    c.fillStyle = '#8a6a42'; c.fillRect(8, 12, 32, 26); c.strokeStyle = '#3a2a18'; c.lineWidth = 2; c.strokeRect(8, 12, 32, 26);
+    c.beginPath(); c.moveTo(8, 12); c.lineTo(40, 38); c.moveTo(40, 12); c.lineTo(8, 38); c.stroke();
+    c.fillStyle = '#e8dcc0'; c.fillRect(17, 20, 14, 9); c.fillStyle = '#7a2a1a'; c.font = 'bold 8px sans-serif'; c.fillText('FOOD', 17, 27);
+  },
   shovel(c) {
     c.strokeStyle = '#2b2118'; c.lineWidth = 2;
     c.fillStyle = '#7a5b3a';

@@ -314,6 +314,8 @@ export class Net {
       case 'an': if (g.animals.proxy) g.animals.netAnimals(m.a); return;
       // War: the host's soldiers, the battle's clock and forts, the end
       case 'sol': if (g.enemies && g.enemies.proxy) g.enemies.netSoldiers(m.s, this.flip); return;
+      case 'trk': if (g.trucks && g.trucks.proxy) g.trucks.netSet(m.l, this.flip); return;
+      case 'hitTrk': { if (!this.host || !g.trucks) return; const T = g.trucks.byId(m.id); if (T && T.owner !== this.teamOf(c.pid)) g.trucks.hurt(T, Math.min(400, +m.d || 0), 'remote'); return; }
       case 'war':
         if (g.battle) g.battle.t = m.bt;
         if (Math.abs(g.time - m.time) > 0.002) g.time = m.time;
@@ -432,6 +434,9 @@ export class Net {
       }
       this.warT = (this.warT || 0) - dt;
       if (this.warT <= 0) { this.warT = 1; this.toAll({ t: 'war', bt: g.battle ? g.battle.t : 0, time: g.time, forts: g.forts.list.map((f) => f.owner) }); }
+      // the supply trucks on the roads (trucks.js)
+      this.trkT = (this.trkT || 0) - dt;
+      if (this.trkT <= 0 && g.trucks) { this.trkT = 0.25; const l = g.trucks.netList(); if (l.length || this.trkAny) this.toAll({ t: 'trk', l }); this.trkAny = l.length > 0; }
     }
     if (this.host && this.conns.size && g.town && g.town.siege) {
       this.menT -= dt;

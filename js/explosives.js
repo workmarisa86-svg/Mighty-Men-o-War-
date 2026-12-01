@@ -96,7 +96,9 @@ export class Explosives {
     const g = this.game, w = g.world;
     // at a fort door: only the door goes (never the ground under it)
     const atDoor = g.forts && g.forts.list.some((f) => Math.hypot(cx - f.doorCenter.x, cy - f.doorCenter.y, cz - f.doorCenter.z) < 4.5);
-    if (destroy && !atDoor) {
+    // on a road: the road and the ground stay whole; only people and trucks are hurt
+    const onRoad = w.roadAt(cx, cy, cz, 2);
+    if (destroy && !atDoor && !onRoad) {
       // elsewhere: a small, shallow crater, capped in size (remembered so it can be filled)
       const rH = Math.min(destroyRadius, CRATER.radius), R = Math.ceil(rH);
       const cells = [];
@@ -129,6 +131,7 @@ export class Explosives {
     }
     g.enemies.blast(center, reach, falloff, owner);
     if (g.vehicles) g.vehicles.blast(center, reach, falloff);
+    if (g.trucks) g.trucks.blast(center, reach, falloff, owner);
     if (g.forts) g.forts.blast(center, door);   // fort doors: 3 TNT or 12 grenades
     for (const a of g.animals.list) {
       const d = a.pos.distanceTo(center);

@@ -33,6 +33,7 @@ export const SOLDIER_TYPES = {
   officer:   { hp: 120, weapon: 'pistol', range: 35, pref: 20, dmg: 9, rate: 1.1, burst: 1, mag: 8, reload: 1.6, sound: 'pistol' },
   commander: { hp: 220, weapon: 'smg', range: 45, pref: 14, dmg: 7, rate: 1.9, burst: 5, burstGap: 0.1, mag: 30, reload: 2.6, grenades: 4, sound: 'smg', acc: 0.8 },
 };
+const MEDAL_AT = [4, 10, 20];       // kills for a soldier's 1st, 2nd and 3rd star
 const ACC = { beginner: 0.16, easy: 0.24, medium: 0.32, hard: 0.42, impossible: 0.52 };
 const DMG = { beginner: 0.55, easy: 0.75, medium: 1, hard: 1.2, impossible: 1.4 };
 const TANK_CHANCE = { beginner: 0.04, easy: 0.07, medium: 0.1, hard: 0.15, impossible: 0.22 };
@@ -486,6 +487,12 @@ export class Enemies {
     const g = this.game, pl = g.player;
     const night = this.isNight() && !g.dayOnly;
     const eye = new THREE.Vector3(s.pos.x, s.pos.y + (s.crouch && !s.peeking ? 1.2 : 1.65), s.pos.z);
+    // the enemy you marked through binoculars: your soldiers fire on him first when they can see him
+    const sp = this.spotted;
+    if (s.faction === 'ally' && sp && sp.alive && Math.hypot(sp.pos.x - s.pos.x, sp.pos.z - s.pos.z) < s.T.range + 20) {
+      const st = new THREE.Vector3(sp.pos.x, sp.pos.y + 1.5, sp.pos.z);
+      if (!g.explosives.smokeBlocks(eye, st) && this.clearLine(eye, st, 'sight')) return { kind: 'soldier', pos: sp.pos, ref: sp };
+    }
     const cands = this.hostiles(s).map((h) => ({ h, d: Math.hypot(h.pos.x - s.pos.x, h.pos.z - s.pos.z) }))
       .filter((c) => c.d < s.T.range + 20).sort((a, b) => a.d - b.d).slice(0, 4);
     for (const { h, d } of cands) {
@@ -612,6 +619,38 @@ export class Enemies {
   followers() { return this.list.filter((s) => s.alive && s.role === 'follow' && s.faction === 'ally' && !s.leaderId); }      // (yours only: never a friend's men, never the other side's)
   // a promotion (training camp, camp.js): up to 3 stars; each one: faster, a better shot,
   // harder to spot, and one grenade more to carry
+  // medals: your soldiers earn their stars on their own, kill by kill (4, 10 and 20)
+  medal(m) {
+    if (!this.game.campaign) return;
+    m.kills = (m.kills || 0) + 1;
+    const stars = MEDAL_AT.filter((n) => m.kills >= n).length;
+    if (stars > (m.vet || 0)) { this.promote(m, stars, true); this.game.hud.toast(t('medal.earned', { name: m.name }), 'kill'); this.callout(m, 'promoted'); }
+  }
+  // binoculars (game.js): the enemy you look at is marked for your squad to fire on first
+  spot() {
+    const g = this.game, { eye, dir } = g.aim();
+    const blk = g.world.raycast(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, 260, false, 'bullet');
+    const hit = this.raycast(eye, dir, blk ? blk.dist : 260, 'enemy');
+    if (!hit || !hit.soldier) { g.hud.toast(t('spot.none')); return false; }
+    this.spotted = hit.soldier; this.spotUntil = performance.now() / 1000 + 25;
+    if (!this.spotMark) {
+      const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+      x.fillStyle = '#ff3a2a'; x.strokeStyle = '#000'; x.lineWidth = 4; x.beginPath(); x.moveTo(10, 10); x.lineTo(54, 10); x.lineTo(32, 50); x.closePath(); x.stroke(); x.fill();
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      this.spotMark = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true })); this.spotMark.scale.setScalar(0.7); this.spotMark.renderOrder = 6;
+      g.scene.add(this.spotMark);
+    }
+    g.hud.toast(t('spot.marked', { d: Math.round(hit.dist) })); sfx.toggle();
+    return true;
+  }
+  updateSpot() {
+    const s = this.spotted, M = this.spotMark;
+    if (!M) return;
+    const on = !!s && s.alive && performance.now() / 1000 < this.spotUntil;
+    if (!on) this.spotted = null;
+    M.visible = on;
+    if (on) M.position.set(s.pos.x, s.pos.y + 2.7 + Math.sin(performance.now() / 200) * 0.08, s.pos.z);
+  }
   // your soldiers' stars shape them like your rank does you: unpromoted a little
   // slower and weaker, every star more (the enemy's soldiers are not ranked)
   rankMul(s, base, per) { return s.faction === 'ally' && this.game.campaign ? base + per * (s.vet || 0) : 1; }
@@ -1018,6 +1057,7 @@ export class Enemies {
   // -------------------------------------------------------------- update
   update(dt) {
     if (!this.enabled) return;
+    this.updateSpot();
     if (this.proxy) { this.updateProxies(dt); return; }
     this.frame = (this.frame || 0) + 1;
     const g = this.game;
@@ -1908,7 +1948,7 @@ export class Enemies {
     const g = this.game;
     if (tgt.kind === 'player') g.damage(dmg * DMG[this.diff], 'combat', s.pos);
     else if (tgt.kind === 'remote') g.net.hurtPlayer(tgt.id, dmg * DMG[this.diff], 'combat', s.pos, s.name);
-    else if (tgt.kind === 'soldier') this.hurt(tgt.ref, dmg * this.rankMul(s, 0.85, 0.15), { by: s.faction });
+    else if (tgt.kind === 'soldier') this.hurt(tgt.ref, dmg * this.rankMul(s, 0.85, 0.15), { by: s.faction, src: s });
     else if (tgt.kind === 'tank' || tgt.kind === 'animal') tgt.ref.hurt(dmg, false);
   }
 
@@ -2167,7 +2207,7 @@ export class Enemies {
       end = target;
       if (tgt.kind === 'player') g.damage(s.T.dmg * DMG[this.diff], 'combat', s.pos);
       else if (tgt.kind === 'remote') g.net.hurtPlayer(tgt.id, s.T.dmg * DMG[this.diff], 'combat', s.pos, s.name);      // (a friend, in their game)
-      else if (tgt.kind === 'soldier') this.hurt(tgt.ref, s.T.dmg * (s.faction === 'enemy' ? DMG[this.diff] : 1.6 * this.rankMul(s, 0.85, 0.15)), { by: s.faction });
+      else if (tgt.kind === 'soldier') this.hurt(tgt.ref, s.T.dmg * (s.faction === 'enemy' ? DMG[this.diff] : 1.6 * this.rankMul(s, 0.85, 0.15)), { by: s.faction, src: s });
       else tgt.ref.hurt(s.T.dmg * 1.6, false);
     } else {
       end = target.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.3) * 2, (Math.random() - 0.5) * 3));
@@ -2273,8 +2313,9 @@ export class Enemies {
   }
 
   // returns true if killed
-  hurt(s, dmg, { silent = false, head = false, by = 'player' } = {}) {
+  hurt(s, dmg, { silent = false, head = false, by = 'player', src = null } = {}) {
     if (!s.alive || this.proxy) return false;          // (a friend's soldier: their game decides)
+    s.lastHitBy = src;
     const unaware = !s.alerted && !s.sees;
     if (silent && unaware) dmg *= 4;
     if (head) dmg = dmg >= 25 ? s.hp + 1 : dmg * 2.5;      // a bullet to the head kills outright
@@ -2309,6 +2350,7 @@ export class Enemies {
     if (by === 'player' && s.faction === 'enemy') { g.stats.enemies = (g.stats.enemies || 0) + 1; g.hud.killNote(); if (g.record) g.record.warKill('soldier', s.hitHow || {}, s.type === 'officer' || s.type === 'commander'); }
     else if (by === 'remote' && s.hitBy && g.net && g.net.host) g.net.credit(s.hitBy, 'soldier', s.type === 'officer' || s.type === 'commander', s.hitHow || null);     // (a friend's kill: their rank)
     if (s.faction === 'ally') this.callout(null, 'manDown', s.pos);
+    else if (s.lastHitBy && s.lastHitBy.faction === 'ally' && s.lastHitBy.alive) this.medal(s.lastHitBy);      // (one of yours got him)
     if (!silent) { this.alertSquad(s.squad, g.player.pos); this.hear(s.pos, 22, s.faction); }
     else {
       // a silent kill: only those who saw it react
