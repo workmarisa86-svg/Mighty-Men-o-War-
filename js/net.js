@@ -17,6 +17,7 @@ import { Character } from './characters.js';
 import { hasGunModel } from './gunmodels.js';
 import { GAME_VERSION } from './config.js';
 import { t } from './i18n.js';
+import { COUNTRY } from './countries.js';
 import { sfx } from './audio.js';
 import { ITEMS } from './items.js';
 import { saveSiege } from './storage.js';
@@ -322,6 +323,7 @@ export class Net {
         if (g.forts) g.forts.netOwners(m.forts, this.flip);
         return;
       case 'travel': this.app.netTravel(m); return;
+      case 'travelReq': if (this.host) this.travelAsk(c.pid, m.to, m.by); return;
       case 'arrived': this.arrived = m; if (this.app.inNetTravel) { const sk = document.getElementById('tskip'); if (sk) sk.click(); } return;
       case 'wend': {
         const win = this.team === 'ally' ? m.allyWin : !m.allyWin;
@@ -622,6 +624,23 @@ export class Net {
     g.hud.dirtyHotbar = true;
   }
   ownHq() { const g = this.game; return !!(g.forts && g.forts.list.some((f) => f.owner === 'ally')); }
+  // (host) a friend asks to travel to another country: Go or Stay
+  travelAsk(pid, to, by) {
+    const g = this.game, P = this.players.get(pid);
+    if (!g || !g.campaign || !to || to === g.cfg.country) return;
+    const old = document.getElementById('travelAsk'); if (old) old.remove();
+    const el = document.createElement('div'); el.id = 'travelAsk'; el.className = 'warAlertLike';
+    el.style.cssText = 'position:fixed;left:50%;top:90px;transform:translateX(-50%);z-index:30;background:rgba(20,18,14,.88);color:#f3e6c8;border:2px solid rgba(243,230,200,.5);border-radius:10px;padding:10px 14px;font:600 15px Oswald,sans-serif;text-align:center';
+    const nm = document.createElement('p'); nm.textContent = t('net.travelReq', { name: P ? P.name : '?', to: t('cname.' + to) }); el.appendChild(nm);
+    const row = document.createElement('div'); row.className = 'row';
+    const go = document.createElement('button'); go.className = 'btn small primary'; go.textContent = t('net.travelGo');
+    const no = document.createElement('button'); no.className = 'btn small'; no.textContent = t('net.travelNo');
+    row.append(go, no); el.appendChild(row); document.body.appendChild(el);
+    const act = (yes) => { el.remove(); if (yes && this.game === g) this.app.travel({ to, by: by === 'boat' && COUNTRY[to] && COUNTRY[to].coast ? 'boat' : 'plane', n: g.enemies.followers().length }); };
+    go.onclick = () => act(true); no.onclick = () => act(false);
+    sfx.tick && sfx.tick();
+    setTimeout(() => el.remove(), 20000);
+  }
   // (host, open world) you leave for another country: your friends come with you
   sendTravel(next) { this.toAll({ t: 'travel', cfg: next.cfg, edits: next.edits || null, by: next.arrival && next.arrival.by, time: this.game ? this.game.time : 0 }); }
   // a trip (or the host's): the old map's things go; the next map attaches again

@@ -103,6 +103,8 @@ export function installWarUI(UI) {
     if (rg) rg.oninput = () => { this.mapN = +rg.value; panel.querySelector('#nval').textContent = rg.value; };
     panel.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => {
       const take = rg ? +rg.value : n;
+      // online, a friend: the host decides; ask them to go there
+      if (g.net && g.net.guest) { g.net.send({ t: 'travelReq', to: sel, by: b.dataset.go }); g.hud.toast(t('net.travelAsked', { name: t('cname.' + sel) })); this.app.closePanel(); return; }
       this.app.game.overlay = null;
       this.app.travel({ to: sel, by: b.dataset.go, n: take });
     });

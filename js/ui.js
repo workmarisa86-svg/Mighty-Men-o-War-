@@ -205,8 +205,10 @@ export class UI {
     if (!net) { this.app.closePanel(); return; }
     this.root.innerHTML = `<div class="panel narrow"><h2>${t('net.chat')}</h2><div class="chatlog" id="clog"></div>
       <input id="cin" maxlength="120" placeholder="${t('net.chatPh')}" autocomplete="off">
-      <div class="row end"><button class="btn ghost" id="cback">${t('menu.back')}</button><button class="btn primary" id="csend">${t('net.send')}</button></div></div>`;
+      <div class="row end">${net.guest && this.app.game.campaign ? `<button class="btn" id="cmap">${t('net.mapBtn')}</button>` : ''}<button class="btn ghost" id="cback">${t('menu.back')}</button><button class="btn primary" id="csend">${t('net.send')}</button></div></div>`;
     const $ = (q) => this.root.querySelector(q), log = $('#clog');
+    // (a friend in the host's open world: the world map from here, to ask the host to travel)
+    if ($('#cmap')) $('#cmap').onclick = () => this.app.openPanel('worldmap', {});
     for (const l of net.chat.slice(-14)) { const d = document.createElement('div'); const b = document.createElement('b'); b.textContent = l.name + ': '; d.append(b, l.s); log.append(d); }
     log.scrollTop = log.scrollHeight;
     const send = () => { net.say($('#cin').value); this.app.closePanel(); };
