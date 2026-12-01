@@ -1122,7 +1122,7 @@ export class Game {
     let lost = [];
     if (cause === 'starve') {
       if (carried.length) { const w = carried[Math.floor(Math.random() * carried.length)]; this.inv.counts[w]--; lost = [w]; }
-      this.player.hunger = 60; this.hungerStage = 0;
+      this.player.hunger = 20; this.hungerStage = 0;      // (starved: just enough to go and find food; any other death keeps your hunger as it was)
     } else {
       for (const w of carried) this.inv.counts[w] = 0;
       lost = carried;

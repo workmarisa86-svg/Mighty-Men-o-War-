@@ -750,14 +750,17 @@ export class Net {
     this.chatEl.hidden = !on || !recent.length; this.chatBtn.hidden = !on;
     this.placeChat();
   }
-  // the Chat button and the lines: under the radar (not on it), so they are easy to tap
+  // the Chat button: beside the radar, level with its lower edge (the space under the radar
+  // is for the squad list and the ability buttons); the lines just under it, clear of the squad list
   placeChat() {
     const mm = document.getElementById('minimap'), r = mm && mm.offsetParent ? mm.getBoundingClientRect() : null;
-    const top = r && r.height ? Math.round(r.bottom + 12) : 12, left = r && r.width ? Math.round(r.left) : 12;
+    const ok = r && r.width && r.height;
+    const top = ok ? Math.round(r.bottom - 42) : 12, left = ok ? Math.round(r.right + 10) : 12;
     if (this.chatTop === top && this.chatLeft === left) return;
     this.chatTop = top; this.chatLeft = left;
     this.chatBtn.style.top = top + 'px'; this.chatBtn.style.left = left + 'px';
-    this.chatEl.style.top = (top + 50) + 'px'; this.chatEl.style.left = left + 'px';
+    const cl = Math.max(left, 234);
+    this.chatEl.style.top = (top + 50) + 'px'; this.chatEl.style.left = cl + 'px'; this.chatEl.style.maxWidth = Math.max(160, Math.min(420, innerWidth - cl - 16)) + 'px';
   }
 
   // ---- your own copy of the world ---------------------------------------------------------------
