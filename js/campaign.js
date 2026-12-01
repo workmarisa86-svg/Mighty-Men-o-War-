@@ -165,6 +165,17 @@ export class Campaign {
   // victory: every enemy country conquered; defeat: every one of yours lost
   checkEnd() {
     const mine = this.owned(this.side).length, theirs = this.owned(this.foe).length;
+    // online Versus: one side holds every country: the final battle; it ends when its enemies are killed (net.js)
+    const net = this.game.net;
+    if (net && net.host && !net.coop && (theirs === 0 || mine === 0)) {
+      if (this.state.final) return;
+      const win = theirs === 0 ? 'ally' : 'enemy', side = theirs === 0 ? this.side : this.foe;
+      this.state.final = win; this.state.finalKilled = {};
+      net.toAll({ t: 'warFinal', win, side });
+      this.game.hud.bigMessage(t('war.final', { side: t('side.' + side) }), t(win === net.team ? 'war.finalWin' : 'war.finalLose'));
+      sfx.siren && sfx.siren();
+      return;
+    }
     let over = null;
     if (WIN_RULE === 'all' && theirs === 0) over = 'win';
     if (mine === 0) over = 'lose';

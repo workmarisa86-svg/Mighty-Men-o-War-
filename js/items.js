@@ -79,6 +79,7 @@ export const RECIPES = [
   { id: 'sandbag', cat: 'defense', needs: { dirt: 3 }, time: 3, out: 2 },
   { id: 'wire', cat: 'defense', needs: { iron: 1 }, time: 4, out: 3 },
   { id: 'watchtower', cat: 'defense', needs: { wood: 16 }, time: 12 },
+  { id: 'gasmask', cat: 'gear', needs: { iron: 2, wood: 1 }, time: 12 },      // (War: lost when you die; made at a campfire)
   { id: 'helmet', cat: 'gear', needs: { iron: 3 }, time: 8 },
   { id: 'vest', cat: 'gear', needs: { iron: 5 }, time: 10 },
   { id: 'medkit', cat: 'gear', needs: { iron: 1, wood: 1 }, time: 6 },

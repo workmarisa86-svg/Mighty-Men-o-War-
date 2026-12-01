@@ -180,6 +180,7 @@ class App {
     const g = this.game;
     // what you carry, your health and hunger come with you on the trip
     const keep = g ? { inv: JSON.parse(JSON.stringify(g.inv)), health: Math.max(1, g.player.health), hunger: g.player.hunger } : null;
+    if (g && !g.net) { try { writeSave(g.toSave()); } catch { /* (your own War, kept as it is) */ } }
     net.leaveMap();
     if (g) { g.dispose(); this.game = null; }
     document.body.classList.remove('ingame'); this.input.enabled = false; this.input.exitLock(); this.ui.hide();
@@ -211,11 +212,14 @@ class App {
     if (!g) { this.stopOnline(); return; }
     const s = g.toSave(), now = Date.now();
     Object.assign(s, { id: 'w' + now.toString(36), name: t('net.keptWar', { name: t('cname.' + g.cfg.country) }), created: now, updated: now, followers: 0, vets: [] });
-    this.stopOnline();
+    // still linked to the host in the background: when they come back here you can join them again
+    const net = this.net;
+    if (net) { net.away = true; net.leaveMap(); }
     g.dispose(); this.game = null;
     document.body.classList.remove('ingame'); this.input.enabled = false; this.input.exitLock(); this.ui.hide();
     await this.startGame(s);
     if (this.game) this.game.hud.toast(t('net.stayed'));
+    if (net && this.net === net) net.showAway(true);
   }
   stopOnline() { if (this.net) { this.net.close(); this.net = null; } }
 
@@ -317,7 +321,7 @@ class App {
     // only this game's own code is loaded (War or Town Life), the first time it is played
     try { await loadMode(save.cfg.mode); } catch (e) { console.error(e); this.ui.show('main'); return; }
     this.game = new Game(this, save);
-    if (this.net) this.net.attach(this.game);
+    if (this.net && !this.net.away) this.net.attach(this.game);
     if (save.cfg.mode !== 'town') startFolk('war');          // War: marches while you play (Town Life starts its own tunes)
     if (save.cfg.gameType === 'battle') this.lastBattleSide = { side: save.cfg.side, difficulty: save.cfg.difficulty };
     document.body.classList.add('ingame');
