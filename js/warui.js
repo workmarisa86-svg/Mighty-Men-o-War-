@@ -145,7 +145,8 @@ export function installWarUI(UI) {
     const give = foods.length ? `<div class="shop">${foods.map((id) => `<div class="shop-row"><span>${t('item.' + id)} ×${g.count(id)}</span><b>+${worth(id) * g.count(id)}</b><button class="btn small primary" data-give="${id}">${t('camp2.give')}</button></div>`).join('')}</div>` : `<p class="muted small">${t('camp2.noFood')}</p>`;
     const squad = g.enemies.followers();
     const promo = squad.length ? `<div class="shop">${squad.map((s, i) => { const v = s.vet || 0, cost = CAMP.promote[v]; return `<div class="shop-row"><span>${esc(s.name)}</span><b>${'★'.repeat(v) || '—'}</b>${v < 3 ? `<button class="btn small" data-pro="${i}" ${food >= cost ? '' : 'disabled'}>${t('camp2.promoteBtn', { n: cost })}</button>` : `<span class="muted small">${t('camp2.max')}</span>`}</div>`; }).join('')}</div>` : `<p class="muted small">${t('camp2.noSquad')}</p>`;
-    const body = `<p class="muted small">${t('camp2.intro')}</p>
+    const R = g.record, rankLine = R && R.war ? `<p class="small">${t('camp2.rankNow', { rank: t(titleKey(R.title().id, true)), s: Math.round(R.speedMul() * 100), d: Math.round(R.dmgMul() * 100) })}</p>` : '';
+    const body = `<p class="muted small">${t('camp2.intro')}</p>${rankLine}<p class="muted small">${t('camp2.rangeHint')}</p>
       <p>${t('camp2.status', { hq: h, men: gar, cap })}</p>
       <p>${rate ? t('camp2.rate', { m: mins }) + ' · ' + t(fed ? 'camp2.fed' : 'camp2.hungry') : t('camp2.full')}</p>
       <div style="height:8px;background:rgba(255,255,255,.12);border-radius:4px;overflow:hidden;margin:4px 0 10px"><i style="display:block;height:100%;width:${prog}%;background:#8fd26a"></i></div>

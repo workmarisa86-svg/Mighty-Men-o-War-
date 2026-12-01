@@ -237,10 +237,14 @@ export class Combat {
     const c = g.vehicles ? g.vehicles.raycast(eye, dir, (h || v || e || a) ? (h || v || e || a).dist : maxD) : null;
     const best = c || h || v || e || a;
     const r = g.net ? g.net.raycast(eye, dir, best ? best.dist : maxD) : null;     // online: another player
-    return r || best;
+    if (r) return r;
+    const rg = g.camp ? g.camp.raycast(eye, dir, best ? best.dist : maxD) : null;   // a practice target
+    return rg || best;
   }
   applyHit(hit, damage, { silent = false, weapon = 'knife', dist = 0 } = {}) {
     const g = this.game;
+    if (hit.range) { g.camp.hitTarget(hit, weapon); return; }            // a practice target (camp.js)
+    if ((hit.soldier || hit.tank) && g.record) damage *= g.record.dmgMul();      // (War: your rank's strength, record.js)
     if (hit.remote) { if (g.net.hitPlayer(hit.remote, damage, hit.head, weapon, dist)) { g.hud.hitMarker(hit.head); sfx.hitMark(); } return; }
     if (hit.villager && hit.villager.netId != null && g.net && g.net.guest) { g.net.hitMan(hit.villager.netId, damage, hit.head, { w: weapon, head: !!hit.head, dist: Math.round(dist) }); g.hud.hitMarker(hit.head); sfx.hitMark(); return; }   // (the host's outlaw takes it)
     if (hit.animal && hit.animal.netId != null && g.net && g.net.guest) { g.net.hitAnimal(hit.animal.netId, damage, silent); g.hud.hitMarker(hit.head); sfx.hitMark(); return; }   // (the host's animal takes it)
