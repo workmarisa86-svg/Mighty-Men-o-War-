@@ -299,11 +299,10 @@ export class Combat {
   // throw; held: faster, farther and harder, up to a full charge). It hits the
   // first person, animal or horse in its path and sticks in the body, sticks
   // in wood or earth, or glances off stone, brick and iron; then it lies
-  // there until you walk over it and pick it up. Quiet: in War it is a silent kill.
+  // there a little while (knives never run out). Quiet: in War it is a silent kill.
   throwKnife(k = 0) {
     const g = this.game;
-    if (!g.has('knife')) return;
-    g.take('knife'); g.hud.dirtyHotbar = true;
+    if (!g.has('knife')) return;            // (knives never run out: a thrown one doesn't leave your hands empty)
     const { pos, vel, dir } = this.knifeLaunch(k);
     const mesh = gunModel('knife'); mesh.scale.setScalar(1.3); g.scene.add(mesh);
     const kn = { mesh, pos, vel, spin: 0, yaw: Math.atan2(dir.x, dir.z) + Math.PI, flying: true, t: 0, dmg: 55 + 30 * k, bounces: 0 };
@@ -368,11 +367,9 @@ export class Combat {
         k.mesh.rotation.set(0, k.yaw, Math.PI / 2);
       }
       k.mesh.position.copy(k.pos);
-      // pick it back up (walk over it, or up to a body it is in), or it is lost after a few minutes
-      if (k.ghost) { if (!k.flying && (k.landT = (k.landT || 0) + dt) > 4) this.dropKnife(k); }
-      else if (!k.flying && Math.hypot(k.pos.x - p.x, k.pos.z - p.z) < 1.6 && Math.abs(k.pos.y - p.y - 0.5) < 2) {
-        g.give('knife', 1); g.hud.dirtyHotbar = true; sfx.pick && sfx.pick(); this.dropKnife(k);
-      } else if (k.t > 300) this.dropKnife(k);
+      // knives are unlimited: a thrown one lies there a little while, then is gone
+      if (!k.flying && (k.landT = (k.landT || 0) + dt) > (k.ghost ? 4 : 20)) this.dropKnife(k);
+      else if (k.t > 300) this.dropKnife(k);
     }
   }
   // a knife another player threw: shown flying and landing, then gone (it hurts nobody here)

@@ -1485,8 +1485,7 @@ export class Enemies {
     const wire = [0.2, 1.0].some((h) => g.world.get(Math.floor(s.pos.x), Math.floor(s.pos.y + h), Math.floor(s.pos.z)) === B.WIRE);
     if (wire && s.faction === 'enemy') { s.hp -= 5 * dt; if (s.hp <= 0) { this.kill(s, 'wire'); return; } }
     const slow = wire ? 0.35 : 1;
-    const nade = g.explosives.projectiles.find((p) => p.kind === 'grenade' && p.owner !== s.faction && (p.owner === 'player' ? s.faction === 'enemy' : true) && p.pos.distanceTo(s.pos) < 5);
-    if (nade && !s.raft && !s.inSquad) { s.fleeT = 2; s.fleeFrom = nade.pos.clone(); }
+    // (a grenade nearby: soldiers keep to their path, they don't dodge it)
     s.cool -= dt; s.gcool -= dt;
     if (s.raft) { this.rideRaft(s, dt); if (s.raft) { this.combat(s, dt); this.animate(s, dt); return; } }
     s.plan = { goal: null, speed: 0, face: null, crouch: false };
