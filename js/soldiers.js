@@ -2170,7 +2170,7 @@ export class Enemies {
 
   // returns true if killed
   hurt(s, dmg, { silent = false, head = false, by = 'player' } = {}) {
-    if (!s.alive) return false;
+    if (!s.alive || this.proxy) return false;          // (a friend's soldier: their game decides)
     const unaware = !s.alerted && !s.sees;
     if (silent && unaware) dmg *= 4;
     if (head) dmg = dmg >= 25 ? s.hp + 1 : dmg * 2.5;      // a bullet to the head kills outright
@@ -2202,7 +2202,8 @@ export class Enemies {
     if (s.mark) s.mark.visible = false;
     if (s.selected) s.selected = false;
     const g = this.game;
-    if (by === 'player' && s.faction === 'enemy') { g.stats.enemies = (g.stats.enemies || 0) + 1; g.hud.killNote(); }
+    if (by === 'player' && s.faction === 'enemy') { g.stats.enemies = (g.stats.enemies || 0) + 1; g.hud.killNote(); if (g.record) g.record.warKill('soldier', s.hitHow || {}, s.type === 'officer' || s.type === 'commander'); }
+    else if (by === 'remote' && s.hitBy && g.net && g.net.host) g.net.credit(s.hitBy, 'soldier', s.type === 'officer' || s.type === 'commander', s.hitHow || null);     // (a friend's kill: their rank)
     if (s.faction === 'ally') this.callout(null, 'manDown', s.pos);
     if (!silent) { this.alertSquad(s.squad, g.player.pos); this.hear(s.pos, 22, s.faction); }
     else {
@@ -2224,11 +2225,15 @@ export class Enemies {
   blast(center, reach, falloff, owner = null) {
     // no friendly fire from explosives: your TNT and grenades (and your
     // soldiers') never hurt your own side, nor the enemy's theirs
-    const friend = owner === 'player' || owner === 'ally' ? 'ally' : owner === 'enemy' ? 'enemy' : null;
+    const net = this.game.net, bid = Math.random().toString(36).slice(2);
+    const friend = owner === 'player' || owner === 'ally' ? 'ally' : owner === 'enemy' ? 'enemy' : owner === 'remote' && net ? net.boomTeam || null : null;
     for (const s of this.list) {
       if (!s.alive || s.faction === friend) continue;
       const d = this.v.set(s.pos.x, s.pos.y + 0.9, s.pos.z).distanceTo(center);
-      if (d < reach) this.hurt(s, falloff(d), { by: 'blast' });
+      if (d >= reach) continue;
+      // your blast (or a friend's, online): the kill is yours (theirs), for the rank
+      if (owner === 'player' || owner === 'remote') { s.hitHow = { w: 'grenade', blast: bid }; if (owner === 'remote') s.hitBy = net && net.boomFrom; }
+      this.hurt(s, falloff(d), { by: owner === 'player' ? 'player' : owner === 'remote' ? 'remote' : 'blast' });
     }
     if (this.tank && this.tank.alive) {
       const d = this.tank.pos.distanceTo(center);
@@ -2265,6 +2270,7 @@ export class Enemies {
     items.forEach(([id, n], i) => {
       const a = i / items.length * Math.PI * 2;
       g.pickups.spawn(id, n, p.x + Math.cos(a) * 0.5, p.y + 0.6, p.z + Math.sin(a) * 0.5);
+      if (g.net && g.net.host) g.net.shareLoot(g.pickups.list[g.pickups.list.length - 1]);      // (online: friends on your side can grab it too)
     });
   }
 

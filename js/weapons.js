@@ -244,7 +244,8 @@ export class Combat {
     if (hit.remote) { if (g.net.hitPlayer(hit.remote, damage, hit.head, weapon, dist)) { g.hud.hitMarker(hit.head); sfx.hitMark(); } return; }
     if (hit.villager && hit.villager.netId != null && g.net && g.net.guest) { g.net.hitMan(hit.villager.netId, damage, hit.head, { w: weapon, head: !!hit.head, dist: Math.round(dist) }); g.hud.hitMarker(hit.head); sfx.hitMark(); return; }   // (the host's outlaw takes it)
     if (hit.animal && hit.animal.netId != null && g.net && g.net.guest) { g.net.hitAnimal(hit.animal.netId, damage, silent); g.hud.hitMarker(hit.head); sfx.hitMark(); return; }   // (the host's animal takes it)
-    if (hit.soldier && hit.soldier.netId != null && g.net && g.net.guest) { g.net.hitSoldier(hit.soldier.netId, damage, hit.head, silent); g.hud.hitMarker(hit.head); sfx.hitMark(); return; }   // (the host's soldier takes it)
+    if (hit.soldier) hit.soldier.hitHow = { w: weapon, head: !!hit.head, dist: Math.round(dist) };        // (War: how, for the rank)
+    if (hit.soldier && hit.soldier.netId != null && g.net && g.net.guest) { g.net.hitSoldier(hit.soldier.netId, damage, hit.head, silent, hit.soldier.hitHow); g.hud.hitMarker(hit.head); sfx.hitMark(); return; }   // (the host's soldier takes it)
     if (hit.car) g.vehicles.hurt(hit.car, damage * 0.5);
     else if (hit.horse) g.horses.hurt(hit.horse, damage, 'player');
     else if (hit.animal) { if (g.animals.hurt(hit.animal, damage, silent) && g.record) g.record.animal(); }

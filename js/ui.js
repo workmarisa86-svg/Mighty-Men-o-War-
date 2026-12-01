@@ -11,7 +11,7 @@ import { sfx } from './audio.js';
 import { MANUAL, MANUAL_CATS, MANUAL_DEVICE } from './manual.js';
 import { getDevice } from './i18n.js';
 import { POWERS, POWER_IDS } from './powers.js';
-import { MEDALS, TIER, titleOf, needFor, TITLES } from './record.js';
+import { TIER, needFor, titleKey } from './record.js';
 import { BATTLES } from './countries.js';
 import { SIDE_NATIONS, flagURL } from './nations.js';
 import { loadStats, resetStats, bestMedal } from './stats.js';
@@ -108,9 +108,10 @@ export class UI {
     const seg = (id, opts, cur) => `<div class="seg" id="${id}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(cur) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     const bat = battle || BATTLES[0].id;
     // Siege: your Siege (or a new one). War: a new battle world for playing together, co-op or versus
+    const open = mode === 'war' && bat === 'open';
     const hostOpts = mode === 'war'
-      ? `<p class="muted small">${t('net.warNote')}</p>
-         <p class="label">${t('net.battle')}</p><select id="nbattle"><option value="open" ${bat === 'open' ? 'selected' : ''}>${t('net.openWorld')}</option>${BATTLES.map((b) => `<option value="${b.id}" ${b.id === bat ? 'selected' : ''}>${esc(t('battle.' + b.id))}</option>`).join('')}</select>
+      ? `<p class="muted small">${t(open ? 'net.openNote' : 'net.warNote')}</p>
+         ${open ? '' : `<p class="label">${t('net.battle')}</p><select id="nbattle">${BATTLES.map((b) => `<option value="${b.id}" ${b.id === bat ? 'selected' : ''}>${esc(t('battle.' + b.id))}</option>`).join('')}</select>`}
          <p class="label">${t('net.yourSide')}</p>${seg('nside', [['allies', t('side.allies')], ['axis', t('side.axis')]], side)}
          ${seg('ncoop', [['1', t('net.coop')], ['0', t('net.versus')]], coop ? '1' : '0')}
          <p class="muted small">${t(coop ? 'net.coopNote' : 'net.versusNote')}</p>`
@@ -119,7 +120,7 @@ export class UI {
       <p class="muted small">${t('net.intro')}</p>
       <p class="label">${t('net.name')}</p><input id="nname" maxlength="16" value="${esc(name)}" placeholder="${t('net.namePh')}">
       <h3>${t('net.hostTitle')}</h3>
-      ${seg('nmode', [['siege', t('net.modeSiege')], ['war', t('net.modeWar')]], mode)}
+      ${seg('nmode', [['siege', t('net.modeSiege')], ['war', t('net.modeWar')], ['open', t('net.modeOpen')]], mode === 'war' && bat === 'open' ? 'open' : mode)}
       ${hostOpts}
       <div class="menu"><button class="btn primary" id="nhost" ${busy ? 'disabled' : ''}>${t('net.host')}</button></div>
       <h3>${t('net.joinTitle')}</h3>
@@ -131,7 +132,12 @@ export class UI {
     const st = { mode, pvp, battle: bat, side, coop };
     const keep = () => { if ($('#nbattle')) st.battle = $('#nbattle').value; };
     const bind = (id, fn) => this.root.querySelectorAll('#' + id + ' button').forEach((b) => b.onclick = () => { this.root.querySelectorAll('#' + id + ' button').forEach((x) => x.classList.toggle('on', x === b)); fn(b.dataset.v); });
-    bind('nmode', (v) => { keep(); s.netName = $('#nname').value.trim().slice(0, 16); this.show('online', Object.assign({}, st, { mode: v })); });
+    bind('nmode', (v) => {
+      keep(); s.netName = $('#nname').value.trim().slice(0, 16);
+      // War battle and Open world: the same War hosting, a battle or a new war across the countries
+      const next = v === 'open' ? { mode: 'war', battle: 'open' } : v === 'war' ? { mode: 'war', battle: st.battle === 'open' ? BATTLES[0].id : st.battle } : { mode: v };
+      this.show('online', Object.assign({}, st, next));
+    });
     bind('npvp', (v) => { st.pvp = v === '1'; });
     bind('nside', (v) => { st.side = v; });
     bind('ncoop', (v) => { keep(); s.netName = $('#nname').value.trim().slice(0, 16); this.show('online', Object.assign({}, st, { coop: v === '1' })); });
@@ -508,7 +514,7 @@ export class UI {
       <p class="label">${t('inv.materials')}</p><div class="grid">${owned.map((id) => cell(id)).join('')}</div>
       ${gear.length ? `<p class="label">${t('inv.gear')}</p><div class="grid">${gear.map((id) => cell(id, 'gear')).join('')}</div>` : ''}
       <p class="label">1–9</p><div class="grid hb">${g.inv.hotbar.map((id, i) => `<div class="cell slot ${i === g.inv.sel ? 'sel' : ''}" data-slot="${i}"><i>${i + 1}</i>${id ? `<img src="${itemIcon(id)}" alt="">` : ''}</div>`).join('')}</div>`;
-    const tabs = g.powers ? this.invTabs('items') : '';
+    const tabs = g.powers || g.record ? this.invTabs('items') : '';
     const panel = this.panel(t('inv.title'), tabs + body, { wide: true, onBack: () => this.app.closePanel() });
     panel.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { this.invTab = b.dataset.tab; this.rerender(); });
     panel.querySelectorAll('[data-item]').forEach((c) => c.onclick = () => {
@@ -528,23 +534,23 @@ export class UI {
 
   invTabs(on) {
     const g = this.app.game, tab = (id, label) => `<button data-tab="${id}" class="${on === id ? 'on' : ''}">${label}</button>`;
-    return `<div class="seg tabs">${tab('items', t('inv.title'))}${tab('powers', `${t('pw.tab')} (${g.powers.count()}/6)`)}${g.record ? tab('record', t('rec.tab')) : ''}</div>`;
+    return `<div class="seg tabs">${tab('items', t('inv.title'))}${g.powers ? tab('powers', `${t('pw.tab')} (${g.powers.count()}/6)`) : ''}${g.record ? tab('record', t(g.record.war ? 'rec.tabWar' : 'rec.tab')) : ''}</div>`;
   }
   // Siege: your record: level, title, the way to the next level, medals and counts
   r_record() {
-    const g = this.app.game, R = g.record, S = R.s, L = R.level, T = titleOf(L);
+    const g = this.app.game, R = g.record, S = R.s, L = R.level, T = R.title(), war = R.war, MEDALS = R.medals(), TITLES = R.titles();
     const a = needFor(L), b = L < 50 ? needFor(L + 1) : a, k = L < 50 ? (S.pts - a) / (b - a) : 1;
     const next = TITLES.find((x) => x[0] > L);
     const medal = (id) => { const m = R.medal(id), M = MEDALS[id]; return `<div class="rmedal ${m >= 0 ? TIER[m] : 'none'}"><b>${m >= 0 ? t('rec.tier.' + TIER[m]) : '—'}</b><span>${t('rec.medal.' + id)}</span><em>${S[M.stat] || 0}${m < 4 ? ' / ' + M.at[m + 1] : ''}</em></div>`; };
     const body = `${this.invTabs('record')}
-      <div class="rec-head"><h3 style="color:${T.color}">${t('rec.lv', { n: L })} · ${t('rec.title.' + T.id)}</h3>
+      <div class="rec-head"><h3 style="color:${T.color}">${t('rec.lv', { n: L })} · ${t(titleKey(T.id, war))}</h3>
       <div class="rec-bar"><i style="width:${Math.round(Math.max(0, Math.min(1, k)) * 100)}%"></i></div>
-      <p class="small">${t('rec.points', { n: S.pts })}${L < 50 ? ' · ' + t('rec.toNext', { n: b - S.pts }) : ''}${next ? ' · ' + t('rec.nextTitle', { name: t('rec.title.' + next[1]), n: next[0] }) : ''}</p></div>
+      <p class="small">${t('rec.points', { n: S.pts })}${L < 50 ? ' · ' + t('rec.toNext', { n: b - S.pts }) : ''}${next ? ' · ' + t(war ? 'rec.nextRank' : 'rec.nextTitle', { name: t(titleKey(next[1], war)), n: next[0] }) : ''}</p></div>
       <p class="label">${t('rec.medals')}</p><div class="rmedals">${Object.keys(MEDALS).map(medal).join('')}</div>
       <p class="label">${t('rec.counts')}</p>
-      <p class="small">${t('rec.countLine', { o: S.outlaws, p: S.players, b: S.bosses, h: S.heads, k: S.knife, d: S.dyn, l: S.longs, m: S.longest, w: S.waves, a: S.animals, x: S.deaths })}</p>
-      <p class="muted small">${t('rec.hint')}</p>`;
-    const panel = this.panel(t('rec.tab'), body, { wide: true, onBack: () => this.app.closePanel() });
+      <p class="small">${war ? t('rec.countLineWar', { s: S.soldiers, o: S.officers, p: S.players, h: S.heads, k: S.knife, g: S.blast, l: S.longs, m: S.longest, f: S.forts, b: S.battles, x: S.deaths }) : t('rec.countLine', { o: S.outlaws, p: S.players, b: S.bosses, h: S.heads, k: S.knife, d: S.dyn, l: S.longs, m: S.longest, w: S.waves, a: S.animals, x: S.deaths })}</p>
+      <p class="muted small">${t(war ? 'rec.hintWar' : 'rec.hint')}</p>`;
+    const panel = this.panel(t(war ? 'rec.tabWar' : 'rec.tab'), body, { wide: true, onBack: () => this.app.closePanel() });
     panel.querySelectorAll('[data-tab]').forEach((b2) => b2.onclick = () => { this.invTab = b2.dataset.tab; this.rerender(); });
   }
   // Siege: the abilities, earned by killing; two of them on screen at a time

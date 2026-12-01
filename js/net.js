@@ -20,8 +20,9 @@ import { t } from './i18n.js';
 import { sfx } from './audio.js';
 import { ITEMS } from './items.js';
 import { saveSiege } from './storage.js';
-import { titleOf } from './record.js';
+import { titleOf, titleKey } from './record.js';
 import { WEAPON_IDS } from './items.js';
+import { B, SOLID } from './blocks.js';
 
 const PREFIX = 'mmow-siege-';
 const WORDS = ['WOLF', 'BEAR', 'COLT', 'HAWK', 'MULE', 'DUST', 'GOLD', 'IRON', 'RUST', 'SAGE', 'MESA', 'FORT', 'DEER', 'LARK', 'CROW', 'PINE', 'BULL', 'FOX'];
@@ -142,10 +143,13 @@ export class Net {
     E.explode = (x, y, z, o) => { ex(x, y, z, o); if (!this.inBoom && o.owner !== 'remote') this.send({ t: 'boom', x: r2(x), y: r2(y), z: r2(z), r: o.radius, p: o.power, o: o.owner || 'player', from: this.myId }); };
     if (!this.bar) this.setupDom();
     const fresh = !this.started; this.started = true;
-    if (this.guest && this.mode === 'war' && this.spawn) { game.player.pos.set(this.spawn.x, this.spawn.y, this.spawn.z); game.player.vel.set(0, 0, 0); }
+    if (this.guest && this.mode === 'war' && this.spawn) this.placeSafe(this.spawn);
+    else if (this.guest && fresh) this.placeSafe(game.player.pos);           // (Siege: never inside a wall of the host's fort)
     // online War: everyone starts armed (attackers hold no HQ to arm at); after a trip, friends come to you
     if (this.mode === 'war' && fresh) this.giveKit();
-    if (this.guest && this.mode === 'war' && !fresh) this.snapT = 8;
+    if (this.guest && this.mode === 'war' && !fresh) { this.snapT = 60; this.snapped = false; }
+    // (host) you have arrived in the new country: your friends end their film and arrive with you (by parachute if you jumped)
+    if (this.host && this.mode === 'war' && !fresh) { const p = game.player.pos; this.toAll({ t: 'arrived', by: game.save && game.save.arrival ? game.save.arrival.by : 'hq', x: r2(p.x), y: r2(p.y), z: r2(p.z), chute: !!game.player.chute }); }
     for (const [c, m] of this.waiting) this.handle(c, m);
     this.waiting = [];
   }
@@ -210,7 +214,7 @@ export class Net {
       delete this.parts[m.id];
       try { m = JSON.parse(P.d.join('')); } catch { return; }
     }
-    if (!this.game && m.t !== 'welcome' && m.t !== 'refuse') { this.waiting.push([c, m]); return; }
+    if (!this.game && !['welcome', 'refuse', 'arrived', 'travel', 'bye'].includes(m.t)) { this.waiting.push([c, m]); return; }     // (between maps: the trip's own messages still get through)
     try { this.handle(c, m); } catch (e) { console.error('net', m.t, e); }
   }
   accept(c) {
@@ -282,6 +286,7 @@ export class Net {
         if (this.host) this.toAll(m, c.pid);
         this.inBoom = true;
         // does it hurt you? a player's blast: if they may hurt you; a soldier's: if he is on the other team
+        this.boomFrom = m.from || 'H'; this.boomTeam = this.teamOf(this.boomFrom);      // (War, host: whose blast, for the soldiers it hurts and the kills it makes)
         this.boomOk = m.o === 'player' || !m.o ? this.canHurt(m.from || 'H') : this.mode === 'war' ? m.o !== this.team : this.pvp;
         try { g.explosives.explode(m.x, m.y, m.z, { radius: m.r, power: m.p, destroy: false, owner: 'remote' }); } finally { this.inBoom = false; }
         return;
@@ -315,13 +320,15 @@ export class Net {
         if (g.forts) g.forts.netOwners(m.forts, this.flip);
         return;
       case 'travel': this.app.netTravel(m); return;
+      case 'arrived': this.arrived = m; if (this.app.inNetTravel) { const sk = document.getElementById('tskip'); if (sk) sk.click(); } return;
       case 'wend': {
         const win = this.team === 'ally' ? m.allyWin : !m.allyWin;
+        if (win && g.record) g.record.battle();
         if (g.battle) g.battle.done = true;
         g.app.openPanel('battleEnd', { win, id: g.cfg.battle });
         return;
       }
-      case 'hitSol': { const s = g.enemies && g.enemies.byNetId(m.id); if (s && s.alive) g.enemies.hurt(s, m.dmg, { head: !!m.head, silent: !!m.silent, by: 'remote' }); return; }
+      case 'hitSol': { const s = g.enemies && g.enemies.byNetId(m.id); if (s && s.alive) { s.hitBy = c.pid; s.hitHow = m.how || null; g.enemies.hurt(s, m.dmg, { head: !!m.head, silent: !!m.silent, by: 'remote' }); } return; }
       case 'hurt': this.gotHurt(m); return;
       case 'give': this.giveItems(m.items, m.name, m.kind); return;
       case 'chat':
@@ -329,6 +336,17 @@ export class Net {
         else this.addChat(m.n, m.s);
         return;
       case 'bags': this.bags = m.b || []; return;
+      // War: a soldier's loot, shared with friends on your side
+      case 'loot': if (g.pickups && !g.pickups.byNet(m.id)) { g.pickups.spawn(m.i, m.n, m.x, m.y, m.z); g.pickups.list[g.pickups.list.length - 1].net = m.id; } return;
+      case 'lootGone': { const it = g.pickups && g.pickups.byNet(m.id); if (it) g.pickups.removeItem(it); return; }
+      case 'lootTake': {
+        const it = g.pickups && g.pickups.byNet(m.id);
+        if (!it) return;                                   // (someone was quicker)
+        g.pickups.removeItem(it);
+        this.sendTo(c, { t: 'give', items: { [it.id]: it.n }, kind: 'pick' });
+        this.toAll({ t: 'lootGone', id: m.id });
+        return;
+      }
       // another player shoots, swings, throws: you see and hear it
       case 'fx': {
         if (this.host) this.toAll(m, c.pid);
@@ -427,8 +445,10 @@ export class Net {
       // (after a trip: you arrive beside the host, or at your side's HQ in versus)
       this.snapT -= dt;
       const H = this.players.get('H');
-      if (this.team === 'ally' && H && H.st) { g.player.pos.set(H.st[0] + 1.5, H.st[1] + 0.5, H.st[2] + 1.5); g.player.vel.set(0, 0, 0); this.snapT = 0; }
-      else if (this.team !== 'ally' && g.forts) { const f = g.forts.list.find((x) => x.owner === 'ally'); if (f) { g.player.pos.set(f.center.x, f.base + 1.2, f.center.z); this.snapT = 0; } }
+      // (while the host is still landing, up to a minute: until you move off on your own)
+      if (this.team === 'ally' && Math.hypot(g.player.vel.x, g.player.vel.z) > 1.5 && this.snapped) this.snapT = 0;
+      else if (this.team === 'ally' && H && H.st && Math.hypot(H.st[0] - g.player.pos.x, H.st[2] - g.player.pos.z) > 12) { this.placeSafe({ x: H.st[0] + 1.5, y: H.st[1], z: H.st[2] + 1.5 }); this.snapped = true; }
+      else if (this.team !== 'ally' && g.forts) { const f = g.forts.list.find((x) => x.owner === 'ally'); if (f) { this.placeSafe({ x: f.center.x, y: f.base + 1, z: f.center.z }); this.snapT = 0; } }
     }
     this.updateAvatars(dt);
     this.updateDecoys(dt);
@@ -469,7 +489,7 @@ export class Net {
         P.tag = nameTag(P.name); g.scene.add(P.tag); P.tagLv = 0;
       }
       const lv = P.st[9] || 1;
-      if (lv !== P.tagLv) { const T = titleOf(lv); P.tag.removeFromParent(); P.tag.material.map.dispose(); P.tag.material.dispose(); P.tag = nameTag(P.name + ' · ' + t('rec.lv', { n: lv }) + ' ' + t('rec.title.' + T.id), T.color); g.scene.add(P.tag); P.tagLv = lv; }
+      if (lv !== P.tagLv) { const war = this.mode === 'war', T = titleOf(lv, war); P.tag.removeFromParent(); P.tag.material.map.dispose(); P.tag.material.dispose(); P.tag = nameTag(P.name + ' · ' + t('rec.lv', { n: lv }) + ' ' + t(titleKey(T.id, war)), T.color); g.scene.add(P.tag); P.tagLv = lv; }
       const stale = now - (P.seen || now) > 6000, ghost = !!(fl & 16);
       P.stale = stale;
       P.av.root.visible = !stale && (!ghost || Math.sin(now / 70) > 0.93);       // (Ghost: only a flicker now and then)
@@ -546,7 +566,7 @@ export class Net {
     return out;
   }
   // (guest) your shot or knife hit one of the host's soldiers
-  hitSoldier(id, dmg, head, silent) { this.sendTo(this.hostConn, { t: 'hitSol', id, dmg, head, silent }); }
+  hitSoldier(id, dmg, head, silent, how) { this.sendTo(this.hostConn, { t: 'hitSol', id, dmg, head, silent, how }); }
   // you died in an online battle: your guns are gone (re-arm at your HQ's armory), and back at your side's HQ
   warDied() {
     const g = this.game, p = g.player;
@@ -556,9 +576,30 @@ export class Net {
     const own = g.forts ? g.forts.list.filter((f) => f.owner === 'ally') : [];
     const f = own.sort((a, b) => Math.hypot(a.cx - p.pos.x, a.cz - p.pos.z) - Math.hypot(b.cx - p.pos.x, b.cz - p.pos.z))[0];
     const at = f ? { x: f.center.x, y: f.base + 1, z: f.center.z } : (this.spawn || g.world.spawn);
-    p.pos.set(at.x, at.y + 0.2, at.z); p.vel.set(0, 0, 0);
+    this.placeSafe(at);
     p.health = 100; g.breath = 20; g.hud.dirtyHotbar = true;
     g.hud.bigMessage(t('net.warDied'), t('net.warDiedSub'));
+  }
+  // a place you can stand: feet and head clear and ground under you (never inside a block or
+  // a closed-in hole); searched outward from the wanted spot, else the top of the ground there
+  safeSpot(at) {
+    const w = this.game.world, ok = (x, y, z) => !SOLID[w.get(x, y, z)] && !SOLID[w.get(x, y + 1, z)] && SOLID[w.get(x, y - 1, z)] && w.get(x, y, z) !== B.WATER;
+    const free = (x, y, z) => ok(x, y, z) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => !SOLID[w.get(x + dx, y, z + dz)] && !SOLID[w.get(x + dx, y + 1, z + dz)]);
+    const x0 = Math.floor(at.x), y0 = Math.floor(at.y), z0 = Math.floor(at.z);
+    for (let r = 0; r <= 8; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+      for (const dy of [0, 1, -1, 2, -2, 3, -3, 4]) { const x = x0 + dx, y = y0 + dy, z = z0 + dz; if (free(x, y, z)) return { x: x + 0.5, y, z: z + 0.5 }; }
+    }
+    const sy = w.surfaceY(x0, z0) + 1;
+    return { x: x0 + 0.5, y: sy, z: z0 + 0.5 };
+  }
+  placeSafe(at) { const p = this.game.player, s = this.safeSpot(at); p.pos.set(s.x, s.y, s.z); p.vel.set(0, 0, 0); }
+  // (host, War) a dead soldier's loot: shown to the friends on your side, for whoever grabs it first
+  shareLoot(it) {
+    if (!it || this.mode !== 'war') return;
+    it.net = this.lootSeq = (this.lootSeq || 0) + 1;
+    const m = { t: 'loot', id: it.net, i: it.id, n: it.n, x: r2(it.pos.x), y: r2(it.pos.y), z: r2(it.pos.z) };
+    for (const [id, c] of this.conns) if (this.teamOf(id) === 'ally') this.sendTo(c, m);
   }
   // online War: a rifle, a pistol, a knife and two grenades
   giveKit() {
@@ -568,7 +609,7 @@ export class Net {
   }
   ownHq() { const g = this.game; return !!(g.forts && g.forts.list.some((f) => f.owner === 'ally')); }
   // (host, open world) you leave for another country: your friends come with you
-  sendTravel(next) { this.toAll({ t: 'travel', cfg: next.cfg, edits: next.edits || null }); }
+  sendTravel(next) { this.toAll({ t: 'travel', cfg: next.cfg, edits: next.edits || null, by: next.arrival && next.arrival.by, time: this.game ? this.game.time : 0 }); }
   // a trip (or the host's): the old map's things go; the next map attaches again
   leaveMap() {
     for (const P of this.players.values()) { this.dropAvatar(P); P.st = null; P.pos = null; P.seen = 0; }      // (positions from the old map mean nothing on the next)
@@ -622,6 +663,12 @@ export class Net {
   // a kill (or a wave) of yours: your abilities and your record
   gotCredit(m) {
     const g = this.game;
+    if (this.mode === 'war') {
+      // War: your rank (soldiers, players, forts, battles won)
+      if (!g.record) return;
+      if (m.k === 'fort') g.record.fort(); else if (m.k === 'battle') g.record.battle(); else g.record.warKill(m.k === 'player' ? 'player' : 'soldier', m.how || {}, !!m.boss);
+      return;
+    }
     if (m.k === 'wave') { if (g.record) g.record.wave(); return; }
     if (g.powers) g.powers.addKill(m.k, !!m.boss);
     if (g.record) g.record.kill(m.k, m.how || {}, !!m.boss);
@@ -735,9 +782,10 @@ export class Net {
   giveItems(items, name, kind) {
     const g = this.game;
     let n = 0;
-    for (const [id, k] of Object.entries(items || {})) if (ITEMS[id] && k > 0) { g.give(id, k, kind !== 'skin'); n += k; }
+    const plain = kind === 'skin' || kind === 'pick';
+    for (const [id, k] of Object.entries(items || {})) if (ITEMS[id] && k > 0) { g.give(id, k, !plain); n += k; }
     g.hud.dirtyHotbar = true;
-    if (kind === 'skin') return;          // (skinning: the usual "you got..." notes)
+    if (plain) { if (kind === 'pick') sfx.click(); return; }          // (skinning: the usual "you got..." notes)
     g.hud.toast(t('net.tookBag', { name, n })); sfx.done();
   }
   updateBags() {

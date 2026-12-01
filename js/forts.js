@@ -363,6 +363,12 @@ export class Forts {
     }
     g.enemies.fortChanged(f, prev, owner);
     if (g.campaign) g.campaign.hqChanged(f);
+    // a headquarters taken: points for everyone of that side close by (online: each player's own rank)
+    if (!(g.net && g.net.guest)) {
+      const near = (p) => Math.hypot(p.x - f.center.x, p.z - f.center.z) < 45;
+      if (owner === 'ally' && g.record && near(g.player.pos)) g.record.fort();
+      if (g.net) for (const o of g.net.warTargets()) if (o.team === owner && near(o.pos)) g.net.credit(o.id, 'fort');
+    }
   }
 
   // -------------------------------------------------------------- update

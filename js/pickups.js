@@ -39,12 +39,17 @@ export class Pickups {
       it.sprite.position.set(it.pos.x, it.pos.y + Math.sin(it.t * 2.5) * 0.06, it.pos.z);
       const d = Math.hypot(it.pos.x - p.x, it.pos.z - p.z);
       if (d < 1.6 && Math.abs(it.pos.y - (p.y + 0.5)) < 2 && it.age > 0.4) {
+        // online: a soldier's loot shared with your friends. A friend asks the host for it (the first
+        // one there gets it); the host takes it and it goes from everyone's ground
+        if (it.net && g.net && g.net.guest) { if (!it.asked) { it.asked = true; g.net.send({ t: 'lootTake', id: it.net }); } continue; }
         g.give(it.id, it.n);
         sfx.click();
+        if (it.net && g.net && g.net.host) g.net.toAll({ t: 'lootGone', id: it.net });
         this.removeItem(it);
       } else if (it.age > 600) this.removeItem(it); // ten minutes
     }
   }
+  byNet(id) { return this.list.find((x) => x.net === id); }
   removeItem(it) {
     this.game.scene.remove(it.sprite);
     it.sprite.material.dispose();
