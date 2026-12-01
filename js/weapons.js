@@ -415,7 +415,12 @@ export class Combat {
       this.applyHit(hit, dmg, { silent: !!W.silent, weapon: id, dist: hit.dist || 0 });
     } else {
       end = eye.clone().addScaledVector(dir, block ? block.dist : maxD);
-      if (block) {
+      if (block && block.id === B.WATER) {
+        // a shot into water: a white splash you can see
+        g.particles.burst(end.x, block.y + 1.02, end.z, [0.86, 0.92, 0.96], 14, 3.2, 0.55, 12);
+        g.particles.burst(end.x, block.y + 1.02, end.z, [0.7, 0.8, 0.86], 6, 1.2, 0.8, 4);
+        if (end.distanceTo(g.camera.position) < 30 && sfx.splash) sfx.splash();
+      } else if (block) {
         g.particles.burst(end.x, end.y, end.z, BLOCKS[block.id].color, 5, 2, 0.4);
         if (block.id === B.TNT) g.explosives.shootTNT(block.x, block.y, block.z);
         else if (Math.random() < 0.25) sfx.ricochet();

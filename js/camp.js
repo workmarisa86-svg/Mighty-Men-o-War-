@@ -202,7 +202,6 @@ export class TrainCamp {
     const g = this.game, f = best.c.f;
     return { a: 'camp', label: t('use.camp'), run: () => {
       if (f.owner !== 'ally') { g.hud.toast(t('hq.notYours')); sfx.error(); return; }
-      if (g.net && g.net.guest) { g.hud.toast(t('camp2.hostOnly')); return; }
       g.app.openPanel('camp', {});
     } };
   }

@@ -132,9 +132,10 @@ export function installWarUI(UI) {
   };
 
   // ---- the training camp (aim at the drill sergeant in an HQ of yours) -------
-  P.r_camp = function () {
+  P.r_camp = function (params = {}) {
     const g = this.app.game, C = g.campaign;
     if (!C) { this.app.closePanel(); return; }
+    if (g.net && g.net.guest) { this.campGuest(params); return; }
     const me = C.side, K = C.camp, here = C.id;
     const h = C.hqsHeld(here, me), gar = C.here.gar[me] || 0, cap = h * CAMP.cap;
     const rate = C.trainRate(here, me), fed = K.food[me] >= 1;
@@ -169,6 +170,28 @@ export function installWarUI(UI) {
       g.hud.toast(t('camp2.promoted', { name: s.name })); sfx.done();
       this.show('camp');
     });
+  };
+
+  // (a friend online) your side's camp: the host's game keeps the numbers; you ask and it answers (net.js)
+  P.campGuest = function ({ data = null } = {}) {
+    const g = this.app.game, net = g.net;
+    if (!data) { net.send({ t: 'campQ' }); this.panel(t('camp2.title'), `<p class="muted">${t('net.joining')}</p>`, { wide: true, onBack: () => this.app.closePanel() }); return; }
+    const mins = data.rate ? (1 / data.rate / 60).toFixed(1) : null, cap = data.hq * CAMP.cap;
+    const foods = Object.keys(g.inv.counts).filter((id) => g.count(id) > 0 && ITEMS[id] && ITEMS[id].food);
+    const worth = (id) => Math.max(1, Math.round(ITEMS[id].food / 9));
+    const give = foods.length ? `<div class="shop">${foods.map((id) => `<div class="shop-row"><span>${t('item.' + id)} ×${g.count(id)}</span><b>+${worth(id) * g.count(id)}</b><button class="btn small primary" data-give="${id}">${t('camp2.give')}</button></div>`).join('')}</div>` : `<p class="muted small">${t('camp2.noFood')}</p>`;
+    const promo = data.squad.length ? `<div class="shop">${data.squad.map(([id, name, v]) => `<div class="shop-row"><span>${esc(name)}</span><b>${'★'.repeat(v) || '—'}</b>${v < 3 ? `<button class="btn small" data-pro="${id}" ${data.food >= CAMP.promote[v] ? '' : 'disabled'}>${t('camp2.promoteBtn', { n: CAMP.promote[v] })}</button>` : `<span class="muted small">${t('camp2.max')}</span>`}</div>`).join('')}</div>` : `<p class="muted small">${t('camp2.noSquad')}</p>`;
+    const R = g.record, rankLine = R && R.war ? `<p class="small">${t('camp2.rankNow', { rank: t(titleKey(R.title().id, true)), s: Math.round(R.speedMul() * 100), d: Math.round(R.dmgMul() * 100) })}</p>` : '';
+    const body = `<p class="muted small">${t('camp2.intro')}</p>${rankLine}<p class="muted small">${t('camp2.rangeHint')}</p>
+      <p>${t('camp2.status', { hq: data.hq, men: data.men, cap })}</p>
+      <p>${data.rate ? t('camp2.rate', { m: mins }) + ' · ' + t(data.food >= 1 ? 'camp2.fed' : 'camp2.hungry') : t('camp2.full')}</p>
+      <div style="height:8px;background:rgba(255,255,255,.12);border-radius:4px;overflow:hidden;margin:4px 0 10px"><i style="display:block;height:100%;width:${Math.round(data.prog * 100)}%;background:#8fd26a"></i></div>
+      <h4>${t('camp2.foodTitle')}: ${data.food} / ${CAMP.foodMax}</h4><p class="muted small">${t('camp2.foodHint')}</p>${give}
+      <h4>${t('camp2.promoteTitle')}</h4><p class="muted small">${t('camp2.promoteHint')}</p>${promo}
+      <p class="muted small">${t('camp2.trained', { n: data.trained })}</p>`;
+    const panel = this.panel(t('camp2.title'), body, { wide: true, onBack: () => this.app.closePanel() });
+    panel.querySelectorAll('[data-give]').forEach((b) => b.onclick = () => { const id = b.dataset.give, n = g.count(id); net.send({ t: 'campFood', n: worth(id) * n }); g.take(id, n); g.hud.dirtyHotbar = true; sfx.done(); });
+    panel.querySelectorAll('[data-pro]').forEach((b) => b.onclick = () => { net.send({ t: 'campPro', id: +b.dataset.pro }); sfx.done(); });
   };
 
   // ---- the end of the war ----------------------------------------------------

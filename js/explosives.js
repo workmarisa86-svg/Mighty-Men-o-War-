@@ -335,8 +335,13 @@ export class Explosives {
     const pl = g.player, here = !g.dead && !g.dying && inside(pl.pos);
     if (here) {
       if (g.has('gasmask')) { if (this.maskT <= 0) { g.hud.toast(t('gas.maskOn')); sfx.toggle && sfx.toggle(); } this.maskT = 3; }
-      else { g.damage(9 * dt, 'gas'); if (!this.warned) { this.warned = true; g.hud.toast(t('gas.noMask'), 'warn'); } }
-    } else { this.warned = false; this.maskT = Math.max(0, this.maskT - dt); }
+      else {
+        // without a mask it takes your life slowly, as drowning does: a few seconds holding your breath, then steadily
+        this.gasHold = (this.gasHold || 0) + dt;
+        if (this.gasHold > 3) g.damage(5 * dt, 'gas');
+        if (!this.warned) { this.warned = true; g.hud.toast(t('gas.noMask'), 'warn'); }
+      }
+    } else { this.warned = false; this.gasHold = 0; this.maskT = Math.max(0, this.maskT - dt); }
     g.maskOn = this.maskT > 0;
     this.maskEl.hidden = !g.maskOn || !document.body.classList.contains('ingame');
     this.fogEl.hidden = !(here && !g.maskOn);

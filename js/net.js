@@ -17,7 +17,7 @@ import { Character } from './characters.js';
 import { hasGunModel } from './gunmodels.js';
 import { GAME_VERSION } from './config.js';
 import { t } from './i18n.js';
-import { COUNTRY } from './countries.js';
+import { COUNTRY, CAMP } from './countries.js';
 import { sfx } from './audio.js';
 import { ITEMS } from './items.js';
 import { saveSiege } from './storage.js';
@@ -326,6 +326,25 @@ export class Net {
         return;
       case 'travel': this.travelChoice(m); return;
       case 'travelReq': if (this.host) this.travelAsk(c.pid, m.to, m.by); return;
+      // a friend's training camp and night raids: the host's game keeps the numbers (campaign.js)
+      case 'campQ': case 'campFood': case 'campPro': case 'raid': {
+        const C = g.campaign; if (!this.host || !C) return;
+        const team = this.teamOf(c.pid), side = C.sideOf(team), K = C.camp;
+        if (m.t === 'campFood') K.food[side] = Math.min(CAMP.foodMax, (K.food[side] || 0) + Math.max(0, Math.min(400, +m.n || 0)));
+        if (m.t === 'campPro') { const s = g.enemies.byNetId(m.id), cost = s ? CAMP.promote[s.vet || 0] : 0; if (s && s.alive && s.leaderId === c.pid && (s.vet || 0) < 3 && (K.food[side] || 0) >= cost) { K.food[side] -= cost; g.enemies.promote(s); this.sendTo(c, { t: 'campNote', k: 'camp2.promoted', name: s.name }); } }
+        if (m.t === 'raid') {
+          const f = g.forts.list[m.fort];
+          if (!f || f.owner === team || f.owner === 'none' || !g.enemies.isNight()) return;
+          if (C.sabotaged(f)) { this.sendTo(c, { t: 'campNote', k: 'raid.already' }); return; }
+          (K.sab || (K.sab = {}))[C.id + ':' + f.id] = (g.time || 0) + 1;
+          this.sendTo(c, { t: 'campNote', k: 'raid.done', name: f.name, big: true });
+          return;
+        }
+        this.sendTo(c, { t: 'campA', d: C.campInfo(side, c.pid) });
+        return;
+      }
+      case 'campA': if (g.overlay === 'camp') this.app.ui.show('camp', { data: m.d }); return;
+      case 'campNote': if (m.big) { g.hud.bigMessage(t(m.k, { name: m.name || '' }), t('raid.doneSub')); if (g.record) g.record.add(30, t('rec.why.raid')); } else g.hud.toast(t(m.k, { name: m.name || '' })); sfx.done && sfx.done(); return;
       case 'arrived': this.arrived = m; if (this.app.inNetTravel) { const sk = document.getElementById('tskip'); if (sk) sk.click(); } return;
       case 'wend': {
         const win = this.team === 'ally' ? m.allyWin : !m.allyWin;
