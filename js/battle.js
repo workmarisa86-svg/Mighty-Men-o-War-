@@ -87,6 +87,7 @@ export class Battle {
     this.done = true;
     const g = this.game;
     if (g.net && g.net.host) g.net.toAll({ t: 'wend', allyWin: !!win });       // (online: the battle is over for everyone)
+    if (win && g.record) g.record.battle();                       // (a battle won: points for your rank)
     if (win) { markDone(this.b.id); g.stats.battles = (g.stats.battles || 0) + 1; }
     g.flushStats();
     sfx[win ? 'done' : 'warn']();

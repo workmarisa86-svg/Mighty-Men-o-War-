@@ -39,6 +39,7 @@ import { addStats, recordMission } from './stats.js';
 import { setCharacterQuality } from './characters.js';
 import { sfx, setRain, setMuffled } from './audio.js';
 import { HUD } from './hud.js';
+import { Record } from './record.js';
 import { t } from './i18n.js';
 
 const REACH = BODY.reach;
@@ -174,6 +175,7 @@ export class Game {
     // War, Stage 2: the Open World campaign (14 countries) or one battle
     this.campaign = !this.townMode && this.cfg.gameType === 'open' && this.cfg.country ? new M.Campaign(this, save.campaign) : null;
     this.battle = !this.townMode && this.cfg.gameType === 'battle' ? new Battle(this) : null;
+    if (!this.townMode) this.record = new Record(this, true);       // War: your rank, points and medals (record.js)
     // War: a tank battle or a dogfight instead of the infantry war (vehiclewar.js)
     this.vwar = !this.townMode && (this.cfg.gameType === 'tanks' || this.cfg.gameType === 'air') ? new VehicleWar(this) : null;
     this.paratroops = this.townMode ? null : new M.Paratroops(this);
@@ -1108,6 +1110,7 @@ export class Game {
     this.stats.deaths = (this.stats.deaths || 0) + 1;
     const alone = this.cfg.sub === 'alone';
     if (this.town) { this.scopeView.close(); this.craft = null; this.breath = AIR; this.town.onDeath(cause); return; }
+    if (this.record) { const L = this.net && this.net.lastBy && performance.now() - this.net.lastBy.at < 12000 ? this.net.lastBy : null; this.record.died(cause, L && L.id ? Object.assign({ player: true }, L.how || {}) : null); }    // (War: points off, by how)
     if (cause === 'starve' && alone) { this.flushStats(); this.dead = true; this.app.gameOver(); return; }
     if (this.mission) this.mission.playerDied();
     if (this.battle) { this.battle.playerDied(); this.player.health = 100; return; }
