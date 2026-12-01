@@ -26,8 +26,9 @@ import { WEAPON_IDS } from './items.js';
 import { B, SOLID } from './blocks.js';
 
 const PREFIX = 'mmow-g4-';
-// join codes: four capital letters (no numbers), e.g. KQRT
-const newCode = () => Array.from({ length: 4 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
+// join codes: a short word in capitals (no numbers), e.g. WOLF
+const WORDS = ['WOLF', 'BEAR', 'HAWK', 'DEER', 'LION', 'BULL', 'CROW', 'DOVE', 'DUCK', 'FROG', 'GOAT', 'LAMB', 'MOLE', 'MULE', 'SEAL', 'SWAN', 'TOAD', 'WORM', 'CRAB', 'FISH', 'COLT', 'MARE', 'PONY', 'HARE', 'MINK', 'LYNX', 'PUMA', 'KITE', 'WREN', 'LARK', 'OWLS', 'IBIS', 'NEWT', 'MOTH', 'WASP', 'FLEA', 'ROCK', 'SAND', 'DUST', 'CLAY', 'IRON', 'GOLD', 'ZINC', 'LEAD', 'TINS', 'ROPE', 'BELT', 'BOOT', 'COAT', 'CAPE', 'HELM', 'FORT', 'KEEP', 'WALL', 'GATE', 'DOOR', 'ROAD', 'PATH', 'HILL', 'PEAK', 'DALE', 'GLEN', 'VALE', 'LAKE', 'POND', 'POOL', 'COVE', 'REEF', 'ISLE', 'TREE', 'PINE', 'OAKS', 'ELMS', 'FERN', 'MOSS', 'REED', 'ROSE', 'LILY', 'SAGE', 'MINT', 'CORN', 'RICE', 'BEAN', 'PEAR', 'PLUM', 'LIME', 'FIGS', 'FIRE', 'COAL', 'SMOG', 'MIST', 'RAIN', 'SNOW', 'HAIL', 'WIND', 'GALE', 'CALM', 'DAWN', 'NOON', 'DUSK', 'STAR', 'MOON', 'SUNS', 'DRUM', 'HORN', 'BELL', 'FLAG', 'MAST', 'SAIL', 'OARS', 'SHIP', 'BOAT', 'RAFT', 'CART', 'JEEP', 'TANK', 'GUNS', 'BOMB', 'MINE', 'KING', 'DUKE', 'LORD', 'HERO', 'CAMP', 'BASE', 'TENT', 'HUTS', 'BARN', 'SILO', 'MILL', 'FARM', 'BLUE', 'GREY', 'GRAY', 'TEAL', 'JADE', 'RUBY', 'ONYX', 'OPAL', 'RUST', 'NAVY', 'BOLD', 'DARK', 'DEEP', 'FAST', 'FREE', 'GLAD', 'GOOD', 'HIGH', 'KEEN', 'KIND', 'LONG', 'LOUD', 'SAFE', 'SURE', 'TALL', 'TRUE', 'WARM', 'WISE', 'WILD'];
+const newCode = () => WORDS[Math.floor(Math.random() * WORDS.length)];
 export const cleanCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z]/g, '');
 const SEND_HZ = 12, MEN_HZ = 8, AN_HZ = 5, AN_RANGE = 140, PIECE = 60000, MAX_PLAYERS = 8;
 const HIDES = ['hide', 'wolf_hide', 'bear_hide'];
@@ -106,10 +107,10 @@ export class Net {
     try { P = await loadLib(); } catch { throw new Error('load'); }
     this.role = 'host'; this.name = name; this.pvp = !!pvp; this.myId = 'H';
     this.mode = mode; this.coop = !!coop; if (mode === 'war') this.pvp = !coop;
-    for (let k = 0; k < 6; k++) {
+    for (let k = 0; k < 12; k++) {
       const code = newCode();
       try { await this.openPeer(P, PREFIX + code.toLowerCase()); this.code = code; break; }
-      catch (e) { if (e.type !== 'unavailable-id' || k === 5) throw new Error('server:' + ((e && e.type) || 'error')); }
+      catch (e) { if (e.type !== 'unavailable-id' || k === 11) throw new Error('server:' + ((e && e.type) || 'error')); }
     }
     this.peer.on('connection', (c) => this.accept(c));
     return this.code;
@@ -188,6 +189,7 @@ export class Net {
   // (guest) the host is gone
   lost() {
     if (this.closed) return;
+    if (this.away) { const app = this.app; this.close(); app.net = null; if (app.game) app.game.hud.toast(t('net.lost')); return; }      // (you were on your own already: just keep playing)
     if (this.joinFail) { this.joinFail('link:closed'); return; }
     const app = this.app;
     this.close(); app.net = null;
@@ -217,6 +219,8 @@ export class Net {
       delete this.parts[m.id];
       try { m = JSON.parse(P.d.join('')); } catch { return; }
     }
+    // (a friend who stayed behind: only the host's trips matter until you join them again)
+    if (this.away) { if (['travel', 'arrived', 'bye'].includes(m.t)) { try { this.handle(c, m); } catch (e) { console.error('net', m.t, e); } } return; }
     if (!this.game && !['welcome', 'refuse', 'arrived', 'travel', 'bye'].includes(m.t)) { this.waiting.push([c, m]); return; }     // (between maps: the trip's own messages still get through)
     try { this.handle(c, m); } catch (e) { console.error('net', m.t, e); }
   }
@@ -326,6 +330,7 @@ export class Net {
         return;
       case 'travel': this.travelChoice(m); return;
       case 'travelReq': if (this.host) this.travelAsk(c.pid, m.to, m.by); return;
+      case 'rejoin': if (this.host) this.rejoin(c); return;
       // a friend's training camp and night raids: the host's game keeps the numbers (campaign.js)
       case 'campQ': case 'campFood': case 'campPro': case 'raid': {
         const C = g.campaign; if (!this.host || !C) return;
@@ -666,6 +671,7 @@ export class Net {
   ownHq() { const g = this.game; return !!(g.forts && g.forts.list.some((f) => f.owner === 'ally')); }
   // (friend) the host is leaving for another country: go with them, or stay and play this one on your own
   travelChoice(m) {
+    if (this.away) { this.awayTravel(m); return; }
     const g = this.game;
     if (!g) { this.app.netTravel(m); return; }
     const old = document.getElementById('travelAsk'); if (old) old.remove();
@@ -677,9 +683,44 @@ export class Net {
     const stay = document.createElement('button'); stay.className = 'btn small'; stay.textContent = t('net.stayHere');
     row.append(go, stay); el.appendChild(row); document.body.appendChild(el);
     let done = false;
-    const pick = (with_) => { if (done) return; done = true; el.remove(); if (with_) this.app.netTravel(m); else this.app.netStay(); };
+    const pick = (with_) => { if (done) return; done = true; el.remove(); if (with_) this.app.netTravel(m); else { this.hostAt = m.cfg.country; this.app.netStay(); } };
     go.onclick = () => pick(true); stay.onclick = () => pick(false);
     sfx.tick && sfx.tick();
+  }
+  // (a friend on their own) the host travels: back to your country? join them again, or keep playing alone
+  awayTravel(m) {
+    const app = this.app, mine = app.game && app.game.cfg.country;
+    if (m.rejoin) { this.away = false; this.showAway(false); app.netTravel(m); return; }
+    this.hostAt = m.cfg.country; this.showAway(true);
+    if (m.cfg.country !== mine) return;
+    const old = document.getElementById('travelAsk'); if (old) old.remove();
+    const el = document.createElement('div'); el.id = 'travelAsk';
+    el.style.cssText = 'position:fixed;left:50%;top:90px;transform:translateX(-50%);z-index:30;background:rgba(20,18,14,.9);color:#f3e6c8;border:2px solid rgba(243,230,200,.5);border-radius:10px;padding:10px 14px;font:600 15px Oswald,sans-serif;text-align:center;max-width:calc(100vw - 32px)';
+    const p = document.createElement('p'); p.textContent = t('net.hostBack', { to: t('cname.' + m.cfg.country) }); el.appendChild(p);
+    const row = document.createElement('div'); row.className = 'row';
+    const join = document.createElement('button'); join.className = 'btn small primary'; join.textContent = t('net.joinAgain');
+    const no = document.createElement('button'); no.className = 'btn small'; no.textContent = t('net.keepAlone');
+    row.append(join, no); el.appendChild(row); document.body.appendChild(el);
+    join.onclick = () => { el.remove(); this.send({ t: 'rejoin' }); };
+    no.onclick = () => el.remove();
+    sfx.tick && sfx.tick();
+  }
+  // the bar while you play on your own: where the host is, and that you can join them again
+  showAway(on) {
+    if (!this.bar) return;
+    if (this.chatBtn) this.chatBtn.hidden = on;
+    if (this.chatEl) this.chatEl.hidden = on;
+    if (!on) return;
+    this.bar.hidden = false;
+    this.bar.textContent = t('net.awayBar', { to: t('cname.' + (this.hostAt || '')) });
+  }
+  // (host) a friend who stayed behind wants to join you again: your world as it is now, and where you are
+  rejoin(c) {
+    const g = this.game;
+    if (!g || this.mode !== 'war') return;
+    this.sendTo(c, { t: 'travel', cfg: g.cfg, edits: g.world.serializeEdits(), by: 'hq', time: g.time, rejoin: true });
+    const p = g.player.pos;
+    this.sendTo(c, { t: 'arrived', by: 'hq', x: r2(p.x), y: r2(p.y), z: r2(p.z), chute: false });
   }
   // (host) a friend asks to travel to another country: Go or Stay
   travelAsk(pid, to, by) {

@@ -11,7 +11,7 @@ import { sfx } from './audio.js';
 import { MANUAL, MANUAL_CATS, MANUAL_DEVICE } from './manual.js';
 import { getDevice } from './i18n.js';
 import { POWERS, POWER_IDS } from './powers.js';
-// online join codes: four capital letters (net.js makes them)
+// online join codes: a four-letter word in capitals (net.js makes them)
 const cleanCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z]/g, '');
 import { TIER, needFor, titleKey } from './record.js';
 import { BATTLES } from './countries.js';
@@ -126,7 +126,7 @@ export class UI {
       ${hostOpts}
       <div class="menu"><button class="btn primary" id="nhost" ${busy ? 'disabled' : ''}>${t('net.host')}</button></div>
       <h3>${t('net.joinTitle')}</h3>
-      <input id="ncode" maxlength="6" placeholder="KQRT" autocapitalize="characters" autocomplete="off">
+      <input id="ncode" maxlength="6" placeholder="WOLF" autocapitalize="characters" autocomplete="off">
       <div class="menu"><button class="btn primary" id="njoin" ${busy ? 'disabled' : ''}>${t('net.join')}</button></div>
       <p class="netmsg" id="nmsg">${esc(msg)}</p>
       <div class="menu"><button class="btn ghost" id="nback">${t('menu.back')}</button></div></div>`;
