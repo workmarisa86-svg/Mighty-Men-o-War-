@@ -606,7 +606,7 @@ export class Enemies {
 
   // --------------------------------------------------------------- orders
   // The player's squad: any number of allies, from one soldier to everyone.
-  followers() { return this.list.filter((s) => s.alive && s.role === 'follow'); }
+  followers() { return this.list.filter((s) => s.alive && s.role === 'follow' && s.faction === 'ally' && !s.leaderId); }      // (yours only: never a friend's men, never the other side's)
   squadMembers() { return this.list.filter((s) => s.alive && s.faction === 'ally' && !s.surrender && s.inSquad && !s.leaderId); }
   selection() { return this.list.filter((s) => s.alive && s.selected && s.faction === 'ally'); }
   select(s, on) { s.selected = on; s.refreshMark(); }
@@ -701,7 +701,24 @@ export class Enemies {
     const g = this.game, F = g.forts, P = g.net && g.net.players.get(pid), lead = P && P.pos;
     if (!lead) return 0;
     let group = this.list.filter((s) => s.alive && !s.surrender && s.leaderId === pid);
-    if (cmd === 'follow' || !group.length) group = group.concat(this.list.filter((s) => s.alive && !s.surrender && s.armed && s.faction === team && !s.leaderId && !s.inSquad && s.role !== 'garrison' && Math.hypot(s.pos.x - lead.x, s.pos.z - lead.z) < 30));
+    if (cmd === 'follow' || !group.length) {
+      // free soldiers of their side nearby first, then men from a nearby garrison (up to 8 in all)
+      const d = (s) => Math.hypot(s.pos.x - lead.x, s.pos.z - lead.z);
+      const near = this.list.filter((s) => s.alive && !s.surrender && s.armed && s.faction === team && !s.leaderId && !s.inSquad && d(s) < 45 && !group.includes(s));
+      near.sort((a, b) => (a.role === 'garrison') - (b.role === 'garrison') || d(a) - d(b));
+      group = group.concat(near.slice(0, Math.max(0, 8 - group.length)));
+    }
+    // nobody of their side around (an attacking side before its waves come): once per map,
+    // a friend gets a squad of four of their own, as you start with yours
+    const given = this.rsqGiven || (this.rsqGiven = new Set());
+    if (!group.length && !given.has(pid) && cmd !== 'disperse') {
+      given.add(pid);
+      const sq0 = (this.rsq || (this.rsq = {}))[pid] || (this.rsq[pid] = this.newSquad(lead, team));
+      for (let k = 0; k < 4; k++) {
+        const x = lead.x + (k % 2 ? 1.6 : -1.6), z = lead.z + 1.5 + k * 0.9, y = this.ground(x, z, lead.y + 2) ?? lead.y;
+        group.push(this.add(team, k === 0 ? 'gunner' : 'rifleman', x, y, z, sq0, true));
+      }
+    }
     if (!group.length) return 0;
     const point = at.point ? new THREE.Vector3(at.point[0], at.point[1], at.point[2]) : lead.clone();
     const byDist = (a, b) => Math.hypot(a.center.x - point.x, a.center.z - point.z) - Math.hypot(b.center.x - point.x, b.center.z - point.z);
