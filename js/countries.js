@@ -117,3 +117,7 @@ export const BATTLES = [
   { id: 'barbarossa', d: 'impossible', c: 'su', date: '1941', att: 'axis', by: 'land', w: [[0, 'dust']], summer: true },
 ];
 export const BATTLE = Object.fromEntries(BATTLES.map((b) => [b.id, b]));
+
+// training camps: seconds per recruit per HQ (unfed), fed speed-up, men per HQ at most,
+// food per HQ per second, food per trained man, the store's size, a called group's trip
+export const CAMP = { secs: 360, fed: 2, cap: 30, foodPerHq: 1 / 30, foodPerMan: 1, foodMax: 300, callSecs: 45, promote: [15, 30, 50] };

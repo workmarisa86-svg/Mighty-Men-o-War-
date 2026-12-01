@@ -12,10 +12,10 @@ export function loadTown() {
     .catch((e) => { townP = null; throw e; }));
 }
 export function loadWar() {
-  return warP || (warP = Promise.all([import('./campaign.js'), import('./paratroops.js'), import('./vehicles.js'), import('./travel.js'), import('./mapdata.js')])
-    .then(([campaign, para, cars, travel, mapdata]) => Object.assign(M, {
+  return warP || (warP = Promise.all([import('./campaign.js'), import('./paratroops.js'), import('./vehicles.js'), import('./travel.js'), import('./mapdata.js'), import('./camp.js')])
+    .then(([campaign, para, cars, travel, mapdata, camp]) => Object.assign(M, {
       Campaign: campaign.Campaign, startCountry: campaign.startCountry, Paratroops: para.Paratroops, DROP_Y: para.DROP_Y,
-      Vehicles: cars.Vehicles, playTravel: travel.playTravel, warDate: travel.warDate, prepareTravel: travel.prepareTravel, mapdata, war: true,
+      Vehicles: cars.Vehicles, playTravel: travel.playTravel, warDate: travel.warDate, prepareTravel: travel.prepareTravel, mapdata, TrainCamp: camp.TrainCamp, war: true,
     }))
     .catch((e) => { warP = null; throw e; }));
 }

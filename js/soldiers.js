@@ -158,6 +158,7 @@ export class Enemies {
     this.psq.player = true;
     // online, in a friend's battle: their soldiers are shown here (net.js), none of your own
     this.proxy = !!(game.net && game.net.guest);
+    this.savedVets = saved.vets || [];
     if (this.proxy) { this.bodies = []; this.byNet = new Map(); this.netSq = { ally: this.newSquad(game.player.pos, 'ally'), enemy: this.newSquad(game.player.pos, 'enemy') }; return; }
     if (!this.enabled) return;
     // the campaign or a battle decides how many are in the field here
@@ -283,6 +284,7 @@ export class Enemies {
       for (let i = 0; i < n; i++) {
         const s = this.add(faction, i === 0 ? 'gunner' : 'rifleman', p.x + (i % 2 ? 1.5 : -1.5), p.y, p.z + 2 + i * 0.8, this.psq, true);
         s.setRole('follow');
+        const v = (this.savedVets || [])[i]; if (v) this.promote(s, v, true);      // (promotions are kept: camp.js)
       }
       left -= n;
     }
@@ -490,6 +492,7 @@ export class Enemies {
       let sight = 75;
       if (h.kind === 'player') sight = this.playerSight(s, d);
       else if (night) sight = 28;
+      if (h.kind === 'soldier' && h.ref.vet) sight *= 1 - 0.15 * h.ref.vet;      // (promoted soldiers are harder to spot)
       if (d > sight) continue;
       // unaware soldiers only look ahead; up close they hear footsteps (not sneaking,
       // and less in rain or snow)
@@ -607,6 +610,17 @@ export class Enemies {
   // --------------------------------------------------------------- orders
   // The player's squad: any number of allies, from one soldier to everyone.
   followers() { return this.list.filter((s) => s.alive && s.role === 'follow' && s.faction === 'ally' && !s.leaderId); }      // (yours only: never a friend's men, never the other side's)
+  // a promotion (training camp, camp.js): up to 3 stars; each one: faster, a better shot,
+  // harder to spot, and one grenade more to carry
+  promote(s, to = (s.vet || 0) + 1, quiet = false) {
+    to = Math.min(3, to);
+    const add = to - (s.vet || 0);
+    if (add <= 0) return false;
+    s.vet = to; s.grenades += add;
+    s.name = s.name.replace(/ ★+$/, '') + ' ' + '★'.repeat(to);
+    if (!quiet) this.callout(s, 'promoted');
+    return true;
+  }
   squadMembers() { return this.list.filter((s) => s.alive && s.faction === 'ally' && !s.surrender && s.inSquad && !s.leaderId); }
   selection() { return this.list.filter((s) => s.alive && s.selected && s.faction === 'ally'); }
   select(s, on) { s.selected = on; s.refreshMark(); }
@@ -1510,7 +1524,7 @@ export class Enemies {
     // nobody idles in a doorway
     if (!P.goal && !s.routing && !P.moved) { const d = this.inDoorway(s.pos.x, s.pos.z); if (d) { P.goal = this.clearOfDoor(s.pos); P.speed = 2.5; } }
     if (P.moved) { /* walked the trail already */ } else if (P.goal && P.speed > 0) {
-      const arrived = this.goTo(s, P.goal.x, P.goal.z, P.speed * slow, dt, P.goal.y);
+      const arrived = this.goTo(s, P.goal.x, P.goal.z, P.speed * slow * (1 + 0.08 * (s.vet || 0)), dt, P.goal.y);
       if (arrived) s.speed = 0;
     } else { s.speed = 0; this.settle(s, dt); }
     // stuck in a hole: try to scramble out; after ~10 s it counts as a defeat
@@ -1911,7 +1925,7 @@ export class Enemies {
       s.speed = 0;
     } else {
       s.craft.t -= dt; s.speed = 0; this.settle(s, dt);
-      if (s.craft.t <= 0) { s.arm(s.T.weapon); s.grenades = s.T.grenades || 0; s.tnt = s.T.tnt || 0; s.craft = null; }
+      if (s.craft.t <= 0) { s.arm(s.T.weapon); s.grenades = (s.T.grenades || 0) + (s.vet || 0); s.tnt = s.T.tnt || 0; s.craft = null; }
     }
     if (s.target && s.target.kind !== 'tank' && Math.hypot(s.target.pos.x - s.pos.x, s.target.pos.z - s.pos.z) < 1.9 && s.cool <= 0 && s.hasKnife) {
       s.cool = 1.2; sfx.swish(); this.hitTarget(s, s.target, 12);
@@ -2069,7 +2083,10 @@ export class Enemies {
       s.mark.visible = vis && pd < 90 && pd > 2 && s.alive;
       s.mark.scale.setScalar((s.inSquad ? 0.42 : 0.34) * (1 + s.markPop * 0.8));
     }
-    rig.place(s.pos, s.yaw, s.swimming || s.car ? s.pos.y : this.groundY(s));
+    // swimming: drawn at the surface, head and shoulders out of the water (as the player swims)
+    s.surf = s.swimming ? this.surfaceAbove(s.pos) : null;
+    if (s.surf != null) { const v = this.swimV || (this.swimV = new THREE.Vector3()); v.set(s.pos.x, s.surf - 0.4, s.pos.z); rig.place(v, s.yaw, v.y); }
+    else rig.place(s.pos, s.yaw, s.swimming || s.car ? s.pos.y : this.groundY(s));
     if (!vis) return;
     // soldiers outside the animation budget update their pose 4x less often
     s.animAcc += dt;
@@ -2126,7 +2143,7 @@ export class Enemies {
     const target = tgt.kind === 'player' ? new THREE.Vector3(pl.pos.x, pl.pos.y + (pl.crouch ? 0.9 : 1.2), pl.pos.z)
       : new THREE.Vector3(tgt.pos.x, tgt.pos.y + (tgt.ref && tgt.ref.crouch ? 0.8 : 1.2), tgt.pos.z);
     const acc = s.faction === 'ally' ? ALLY_ACC[this.diff] : ACC[this.diff];
-    let p = acc * (s.T.acc || 1) * Math.max(0.2, Math.min(1, 1.15 - dist / s.T.range));
+    let p = acc * (s.T.acc || 1) * Math.max(0.2, Math.min(1, 1.15 - dist / s.T.range)) * (1 + 0.2 * (s.vet || 0));      // (promoted: better shots)
     const night = this.isNight() && !g.dayOnly;
     if (tgt.kind === 'player') {
       if (Math.hypot(pl.vel.x, pl.vel.z) > 3) p *= 0.7;
@@ -2208,6 +2225,14 @@ export class Enemies {
   }
 
   // Player shots: nearest soldier of `faction` (or the tank).
+  // the top of the water a swimmer is in
+  surfaceAbove(p) {
+    const w = this.game.world, x = Math.floor(p.x), z = Math.floor(p.z);
+    let y = Math.floor(p.y + 0.8);
+    if (w.get(x, y, z) !== B.WATER) return null;
+    while (y < p.y + 6 && w.get(x, y + 1, z) === B.WATER) y++;
+    return y + 1;
+  }
   raycast(origin, dir, maxDist, faction = 'enemy') {
     this.ray.set(origin, dir);
     let best = null, bd = maxDist;
@@ -2216,12 +2241,20 @@ export class Enemies {
       const p = s.pos;
       if (Math.abs(p.x - origin.x) > maxDist + 2 || Math.abs(p.z - origin.z) > maxDist + 2) continue;
       const h = s.crouch ? 1.35 : 1.88;
-      this.tmpBox.min.set(p.x - 0.32, p.y, p.z - 0.32);
-      this.tmpBox.max.set(p.x + 0.32, p.y + h, p.z + 0.32);
+      const surf = s.swimming ? (s.surf ?? this.surfaceAbove(p)) : null;
+      if (surf != null) {
+        // swimming: stretched out at the surface ahead of his feet, head and shoulders out of the water
+        const cx = p.x - Math.sin(s.yaw) * 0.7, cz = p.z - Math.cos(s.yaw) * 0.7;
+        this.tmpBox.min.set(cx - 0.75, surf - 0.7, cz - 0.75);
+        this.tmpBox.max.set(cx + 0.75, surf + 0.45, cz + 0.75);
+      } else {
+        this.tmpBox.min.set(p.x - 0.32, p.y, p.z - 0.32);
+        this.tmpBox.max.set(p.x + 0.32, p.y + h, p.z + 0.32);
+      }
       const hit = this.ray.intersectBox(this.tmpBox, this.v);
       if (hit) {
         const d = hit.distanceTo(origin);
-        if (d < bd) { bd = d; best = { soldier: s, dist: d, point: hit.clone(), head: hit.y > p.y + h - 0.4 }; }
+        if (d < bd) { bd = d; best = { soldier: s, dist: d, point: hit.clone(), head: !s.swimming && hit.y > p.y + h - 0.4 }; }
       }
     }
     if (faction === 'enemy' && this.tank && this.tank.alive) {

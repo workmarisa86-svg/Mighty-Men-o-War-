@@ -171,7 +171,7 @@ export function stampFort(world, f, rnd) {
   const hatch = P(H - 3, 0); f.hatch = { x: hatch.x, y: b, z: hatch.z };
   f.posts = [];      // garrison positions: rampart, rooms' roof and courtyard
   for (const [lx, lz, up] of [[-5, -(H - 1), 1], [5, -(H - 1), 1], [-(H - 1), 1, 1], [H - 1, -1, 1], [-5, H - 1, 1], [5, H - 1, 1], [0, R0 + 1, 1], [-(H - 1), -4, 1],
-    [-3, 3, 0], [3, 5, 0], [0, 0, 0], [-6, 0, 0], [6, 3, 0], [-2, 6, 0]]) {
+    [-3, 3, 0], [-4, 6, 0], [0, 0, 0], [-6, 0, 0], [-6, 4, 0], [-2, 6, 0]]) {
     const q = P(lx, lz); f.posts.push({ x: q.x, y: up ? b + 4 : b, z: q.z });
   }
   f.lampsOut = [];
