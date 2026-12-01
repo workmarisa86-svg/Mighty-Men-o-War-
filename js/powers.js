@@ -110,10 +110,9 @@ export class Powers {
     const on = document.body.classList.contains('ingame') && !this.game.paused && !this.game.overlay;
     this.el.hidden = !on || !this.s.slots.length;
     if (this.el.hidden) return;
-    // under the radar (and the Chat button, online)
-    const cb = document.getElementById('netchatbtn'), mm = document.getElementById('minimap');
-    const ref = cb && !cb.hidden && cb.offsetParent ? cb : mm;
-    const r = ref ? ref.getBoundingClientRect() : null;
+    // under the radar (the Chat button is beside it, online)
+    const mm = document.getElementById('minimap');
+    const r = mm ? mm.getBoundingClientRect() : null;
     if (r && r.height) { this.el.style.top = Math.round(r.bottom + 10) + 'px'; this.el.style.left = Math.round(r.left) + 'px'; }
     const keys = ['B', 'N', 'V'], touch = this.game.app.input.touch;
     this.btns.forEach((b, i) => {

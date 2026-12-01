@@ -379,7 +379,7 @@ export class Siege {
     }
     if (!spot) spot = { ...w.spawn };
     p.pos.set(spot.x, spot.y, spot.z); p.vel.set(0, 0, 0);
-    p.health = 100; g.breath = 20; p.hunger = Math.max(60, p.hunger || 0); g.hungerStage = 0;
+    p.health = 100; g.breath = 20; p.hunger = p.hunger > 0 ? p.hunger : 20; g.hungerStage = 0;      // (your hunger stays as it was; starved: just enough to find food)
     g.hud.dirtyHotbar = true;
     const C = coords(spot.x, spot.z, w);
     g.hud.bigMessage(t('siege.diedTitle'), t(g.net ? 'net.diedSub' : 'siege.diedSub', { x: C.x, y: C.y, n: lost }) + (armed ? ' ' + t('siege.tookGuns', { n: armed }) : ''));

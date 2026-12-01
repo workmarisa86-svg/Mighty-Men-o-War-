@@ -742,7 +742,7 @@ export class TownLife {
   onDeath(cause) {
     if (this.siege) { this.siege.playerDied(cause); return; }
     const g = this.game, p = g.player, H = this.hospital;
-    if (cause === 'starve') { p.hunger = 60; g.hungerStage = 0; }
+    if (cause === 'starve') { p.hunger = 20; g.hungerStage = 0; }      // (any other death keeps your hunger as it was)
     if (this.fishing) this.fishing.reelIn();
     this.robbers.playerDied();                     // killed by robbers: they take everything you carry
     const wanted = this.bounty > 0 || !!(this.posse && this.posse.hostile);
