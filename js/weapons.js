@@ -38,6 +38,7 @@ export const WEAPONS = {
 const SIEGE_TUNE = { revolver: { mag: 8, reloadEach: 0.22, rate: 0.3 }, lever: { reloadEach: 0.2, rate: 0.45 } };
 // War's pistols follow the revolver's rules: eight rounds, a quick reload, a fast trigger
 const PISTOL_TUNE = { pistol: { mag: 8, reloadEach: 0.22, rate: 0.15 }, spistol: { mag: 8, reloadEach: 0.22, rate: 0.17 } };
+const HOLD_THROW = ['dynamite', 'grenade', 'smoke', 'gasbomb'];
 export class Combat {
   constructor(game) {
     this.game = game;
@@ -81,7 +82,7 @@ export class Combat {
     this.updateCharge(dt, input, playing, id);
     this.updateDyn(dt, input, playing, id);
     if (!playing) return;
-    if (id === 'dynamite') return;                 // (dynamite: held to throw farther, see updateDyn)
+    if (HOLD_THROW.includes(id)) return;           // (dynamite, grenades, smoke, gas: held to throw farther, see updateDyn)
     const W = this.wpn(id);
     if (!W) return;
     if (g.player.car && (W.melee || W.throw)) return;          // in a car only the gun in your hands
@@ -180,13 +181,14 @@ export class Combat {
   // The same bar and arc as the knife show where it will land.
   updateDyn(dt, input, playing, id) {
     const g = this.game, held = input.mouse.left || input.tdown('dig');
-    if (id !== 'dynamite' || !playing || g.player.car || !g.has('dynamite')) { if (this.dyn) this.cancelDyn(); return; }
+    // (grenades, smoke and gas bombs too: the longer you hold, the farther they go)
+    if (!HOLD_THROW.includes(id) || !playing || g.player.car || !g.has(id)) { if (this.dyn) this.cancelDyn(); return; }
     if (!this.dyn) { if ((input.mouse.leftPressed || input.thit('dig')) && this.cool <= 0 && !g.player.swimming) this.dyn = { t: 0 }; return; }
     this.dyn.t += dt;
     const k = Math.min(1, Math.max(0, (this.dyn.t - 0.12) / 0.9));
     if (this.dyn.t > 0.12) { this.chargeEl.hidden = false; this.chargeEl.firstChild.style.width = Math.round(k * 100) + '%'; this.chargeEl.classList.toggle('full', k >= 1); }
     if (k > 0.03) this.drawArc(k, true); else this.arc.visible = false;
-    if (!held) { this.throwDyn(k); this.cancelDyn(); this.cool = 0.5; }
+    if (!held) { if (id === 'dynamite') this.throwDyn(k); else this.throwIt(id, k); this.cancelDyn(); this.cool = 0.5; }
   }
   cancelDyn() { this.dyn = null; this.chargeEl.hidden = true; this.arc.visible = false; }
   dynLaunch(k) {
@@ -298,15 +300,14 @@ export class Combat {
     if (hit) { sfx.stab(); this.applyHit(hit, damage, { silent }); }
   }
 
-  throwIt(id) {
+  throwIt(id, k = 0.5) {
     const g = this.game, p = g.player;
     if (!g.has(id)) return;
     if (g.net) g.net.fx('throw');
     if (p.swimming) { g.hud.toast(t('hud.swimWeapon')); return; }
     g.take(id);
-    const { eye, dir } = g.aim();
-    const from = eye.clone().addScaledVector(dir, 0.5);
-    g.explosives.throw(id, from, this.aimedThrow(from, 45, 24, 20), 'player');        // (it lands where you aim, up to 45 m)
+    const { pos, vel } = this.dynLaunch(k);
+    g.explosives.throw(id, pos, vel, 'player');        // (as far as you held it: the arc showed where)
     g.vm.doSwing(); sfx.swish();
     g.hud.dirtyHotbar = true;
   }
