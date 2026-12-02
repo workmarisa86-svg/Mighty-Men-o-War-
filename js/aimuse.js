@@ -128,6 +128,8 @@ export class AimUse {
   room(T) {
     const g = this.game, h = T.hit;
     const f = g.forts.fortAt({ x: h.x + 0.5, y: h.y + 0.5, z: h.z + 0.5 });
+    // (online, a friend: any HQ's war-map table opens the world map, to ask the host to travel)
+    if (T.a === 'worldmap' && g.net && g.net.guest && g.campaign) { g.app.openPanel('worldmap', {}); return; }
     if (!f || f.owner !== 'ally') { g.hud.toast(t('hq.notYours')); sfx.error(); return; }
     if (T.a === 'heal') {
       if (g.player.health >= 100) { g.hud.toast(t('hq.healthy')); return; }
