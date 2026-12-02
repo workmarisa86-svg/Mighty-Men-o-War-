@@ -257,7 +257,7 @@ export class Net {
         this.toast(t('net.joined', { name })); sfx.bell && sfx.bell(0.5);
         return;
       }
-      case 'st': { const P = this.players.get(c.pid); if (P) { P.st = m.s; P.seen = performance.now(); } return; }
+      case 'st': { const P = this.players.get(c.pid); if (P) { P.st = m.s; P.seen = performance.now(); P.team = m.s[10] === 1 ? 'enemy' : 'ally'; } return; }
       case 'hitMan': if (g.town && g.town.siege) g.town.siege.netHitMan(m.id, m.dmg, !!m.head, c.pid, m.how); return;
       case 'pvp':
         if (!this.pvp) return;
@@ -332,7 +332,7 @@ export class Net {
       case 'warFinal': g.hud.bigMessage(t('war.final', { side: t('side.' + m.side) }), t(m.win === this.team ? 'war.finalWin' : 'war.finalLose')); sfx.siren && sfx.siren(); return;
       case 'warEnd': if (g.campaign) g.campaign.state.over = 'done'; g.app.openPanel('warEnd', { win: m.win === this.team }); return;
       case 'travelReq': if (this.host) this.travelAsk(c.pid, m.to, m.by); return;
-      case 'rejoin': if (this.host) this.rejoin(c); return;
+      case 'rejoin': if (this.host) this.rejoin(c, m); return;
       // a friend's training camp and night raids: the host's game keeps the numbers (campaign.js)
       case 'campQ': case 'campFood': case 'campPro': case 'raid': {
         const C = g.campaign; if (!this.host || !C) return;
@@ -623,7 +623,8 @@ export class Net {
   }
   // ---- War: teams --------------------------------------------------------------------------
   // a player's team as the host's game names it: 'ally' (the host's side) or 'enemy'
-  teamOf(id) { if (id === this.myId) return this.team; if (id === 'H') return 'ally'; const P = this.players.get(id); return P && P.st && P.st[10] === 1 ? 'enemy' : 'ally'; }
+  // a player's team, kept for good (a trip wipes their position, never their side)
+  teamOf(id) { if (id === this.myId) return this.team; if (id === 'H') return 'ally'; const P = this.players.get(id); if (!P) return 'ally'; if (P.st) P.team = P.st[10] === 1 ? 'enemy' : 'ally'; return P.team || 'ally'; }
   canHurt(id) { return this.canHurtPair(this.myId, id); }
   canHurtPair(a, b) { return this.mode === 'war' ? !this.coop && this.teamOf(a) !== this.teamOf(b) : this.pvp; }
   // (host) the other players, for the soldiers: where each is and on which team
@@ -735,7 +736,8 @@ export class Net {
     const join = document.createElement('button'); join.className = 'btn small primary'; join.textContent = t('net.joinAgain');
     const no = document.createElement('button'); no.className = 'btn small'; no.textContent = t('net.keepAlone');
     row.append(join, no); el.appendChild(row); document.body.appendChild(el);
-    join.onclick = () => { el.remove(); this.send({ t: 'rejoin' }); };
+    // (the HQs you took or lost on your own go with you: the host's world gets them first)
+    join.onclick = () => { el.remove(); const G = app.game; this.send({ t: 'rejoin', country: G && G.cfg.country, forts: G && G.forts ? G.forts.list.map((f) => f.owner) : null }); };
     no.onclick = () => el.remove();
     sfx.tick && sfx.tick();
   }
@@ -749,9 +751,25 @@ export class Net {
     this.bar.textContent = t('net.awayBar', { to: t('cname.' + (this.hostAt || '')) });
   }
   // (host) a friend who stayed behind wants to join you again: your world as it is now, and where you are
-  rejoin(c) {
+  rejoin(c, m = {}) {
     const g = this.game;
     if (!g || this.mode !== 'war') return;
+    // what changed while they played this country on their own: the HQs their side took or lost
+    if (m.country === g.cfg.country && Array.isArray(m.forts) && g.forts) {
+      const team = this.teamOf(c.pid), other = team === 'ally' ? 'enemy' : 'ally', P = this.players.get(c.pid);
+      g.forts.list.forEach((f, i) => {
+        const o = m.forts[i];
+        if (!o || o === 'none') return;
+        const now = o === 'ally' ? team : other;
+        if (f.owner === now) return;
+        // the old garrison was beaten in their game: it goes, and a garrison of the new side holds the HQ
+        const E = g.enemies;
+        for (const sd of E.list.slice()) if (sd.alive && sd.faction !== now && g.forts.inside(f, sd.pos)) E.remove(sd);
+        g.forts.setOwnerQuiet(f, now);
+        E.garrison(f, now, 4);
+        g.hud.toast(t(now === team && team !== this.team ? 'net.tookAway' : 'net.changedAway', { name: P ? P.name : '?', hq: f.name }), 'warn');
+      });
+    }
     this.sendTo(c, { t: 'travel', cfg: g.cfg, edits: g.world.serializeEdits(), by: 'hq', time: g.time, rejoin: true });
     const p = g.player.pos;
     this.sendTo(c, { t: 'arrived', by: 'hq', x: r2(p.x), y: r2(p.y), z: r2(p.z), chute: false });
