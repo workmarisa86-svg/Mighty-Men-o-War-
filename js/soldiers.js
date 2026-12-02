@@ -94,7 +94,7 @@ class Soldier {
     this.squad = squad; this.role = 'squad';
     this.weapon = armed ? this.T.weapon : null;
     this.grenades = armed ? (this.T.grenades || 0) : 0;
-    this.hasMask = Math.random() < 0.4; this.maskT = 0;        // (about 4 in 10 carry a gas mask)
+    this.hasMask = Math.random() < 0.15; this.maskT = 0;       // (about 15 in 100 carry a gas mask)
     this.tnt = armed ? (this.T.tnt || 0) : 0;
     this.ammo = this.T.mag;
     this.iron = Math.floor(Math.random() * 5);
@@ -2428,6 +2428,7 @@ export class Enemies {
     const items = [];
     items.push([s.weapon || 'knife', 1]);
     if (s.grenades > 0) items.push(['grenade', s.grenades]);
+    if (s.hasMask) items.push(['gasmask', 1]);
     if (s.tnt > 0) items.push(['tnt', s.tnt]);
     if (Math.random() < 0.5) items.push(['iron', 1 + Math.floor(Math.random() * 2)]);
     if (Math.random() < 0.35) items.push(['meat_cooked', 1]);
