@@ -686,7 +686,7 @@ export class Net {
   fullKit() {
     const g = this.game;
     let gave = false;
-    for (const [id, n] of [['rifle', 1], ['smg', 1], ['pistol', 1], ['sniper', 1], ['knife', 1], ['grenade', 8], ['smoke', 4], ['gasbomb', 3], ['tnt', 3], ['helmet', 1], ['vest', 1]]) if (g.count(id) < n) { g.give(id, n - g.count(id), true); gave = true; }
+    for (const [id, n] of [['rifle', 1], ['smg', 1], ['pistol', 1], ['sniper', 1], ['knife', 1], ['grenade', 8], ['smoke', 4], ['gasbomb', 3], ['gasmask', 1], ['tnt', 3], ['helmet', 1], ['vest', 1]]) if (g.count(id) < n) { g.give(id, n - g.count(id), true); gave = true; }
     if (g.combat && g.combat.mag) for (const k of Object.keys(g.combat.mag)) delete g.combat.mag[k];      // (full magazines)
     if (gave) g.hud.dirtyHotbar = true;
   }

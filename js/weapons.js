@@ -208,10 +208,19 @@ export class Combat {
   cancelCharge() { this.charge = null; this.chargeEl.hidden = true; this.arc.visible = false; }
   // where a throw at this strength would go (the same physics as the knife)
   knifeLaunch(k) {
-    const g = this.game, p = g.player, { eye, dir } = g.aim();
+    const g = this.game, { eye, dir } = g.aim();
     const pos = eye.clone().addScaledVector(dir, 0.6); pos.y += 0.12;            // (thrown overhand: it leaves from above the shoulder)
-    const vel = dir.clone().multiplyScalar(16 + 13 * k).add(new THREE.Vector3(p.vel.x * 0.5, 0.6 + 0.9 * k, p.vel.z * 0.5));
+    const vel = this.aimedThrow(pos, 18 + 22 * k, 16 + 13 * k, 14);              // (it lands where you aim; a charged throw reaches further)
     return { pos, vel, dir };
+  }
+  // a throw that lands where the crosshair points (up to maxD), at about this speed, with this gravity
+  aimedThrow(from, maxD, speed, grav) {
+    const g = this.game, { eye, dir } = g.aim(), w = g.world;
+    const hit = w.raycast(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, maxD, true, 'bullet');
+    const to = hit ? eye.clone().addScaledVector(dir, Math.max(0.5, hit.dist - 0.3)) : eye.clone().addScaledVector(dir, maxD);
+    const dx = to.x - from.x, dz = to.z - from.z, h = Math.hypot(dx, dz);
+    const T = Math.max(0.3, h / speed);
+    return new THREE.Vector3(dx / T, (to.y - from.y) / T + 0.5 * grav * T, dz / T);
   }
   drawArc(k, dyn = false) {
     const w = this.game.world, { pos, vel } = dyn ? this.dynLaunch(k) : this.knifeLaunch(k), a = this.arcPos, grav = dyn ? 20 : 14;
@@ -296,8 +305,8 @@ export class Combat {
     if (p.swimming) { g.hud.toast(t('hud.swimWeapon')); return; }
     g.take(id);
     const { eye, dir } = g.aim();
-    const vel = dir.clone().multiplyScalar(16).add(new THREE.Vector3(p.vel.x * 0.5, 3, p.vel.z * 0.5));
-    g.explosives.throw(id, eye.clone().addScaledVector(dir, 0.5), vel, 'player');
+    const from = eye.clone().addScaledVector(dir, 0.5);
+    g.explosives.throw(id, from, this.aimedThrow(from, 45, 24, 20), 'player');        // (it lands where you aim, up to 45 m)
     g.vm.doSwing(); sfx.swish();
     g.hud.dirtyHotbar = true;
   }

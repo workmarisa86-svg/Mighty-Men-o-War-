@@ -278,7 +278,7 @@ class App {
     delete worlds[to];
     const next = Object.assign({}, s, {
       cfg: Object.assign({}, s.cfg, { country: to }), edits: W.edits || null, forts: W.forts || null, pickups: W.pickups || [], rafts: W.rafts || [], cars: W.cars || null,
-      player: null, followers: Math.min(take, 16), arrival: { by }, worlds, campaign: C.state, weather: null,
+      player: null, followers: Math.min(take, 30), arrival: { by }, worlds, campaign: C.state, weather: null,
     });
     writeSave(Object.assign({}, next, { arrival: { by: 'hq' } }));
     if (this.net && this.net.host) { this.net.sendTravel(next); this.net.leaveMap(); }      // (online: your friends come along)

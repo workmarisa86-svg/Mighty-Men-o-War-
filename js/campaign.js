@@ -64,13 +64,13 @@ export class Campaign {
   // how many soldiers of each side to put in the field now (the rest wait as numbers)
   activeCount(faction, cap) {
     const n = this.here.gar[this.sideOf(faction)] || 0;
-    return Math.min(n, cap);
+    return Math.min(n, cap + Math.min(cap, Math.floor(Math.max(0, n - cap) / 8)));      // (a big army fields more men: up to twice the usual)
   }
   // who is in the field when you arrive: the enemy's garrison up to the
   // field size, your HQs' garrison, and the soldiers you brought along
   plan(followers = 0) {
     const d = this.cfg.difficulty, gar = this.here.gar[this.side] || 0;
-    const fol = Math.min(followers || 0, 16, gar);
+    const fol = Math.min(followers || 0, 30, gar);
     const ownHQ = this.game.forts.list.some((f) => f.owner === 'ally');
     const ally = ownHQ ? Math.min(gar, fieldCap(d, 'ally') + fol) : fol;
     return { enemy: this.activeCount('enemy', fieldCap(d, 'enemy')), ally, followers: fol };
@@ -341,7 +341,7 @@ export class Campaign {
     if (!E || E.proxy || !E.enabled) return 0;
     const alive = E.list.filter((s) => s.alive && s.faction === faction).length;
     const room = Math.max(0, fieldCap(this.cfg.difficulty, faction) + 8 - alive);
-    const k = Math.min(n, room);
+    const k = toPlayer ? n : Math.min(n, room);         // (men called to you always come)
     if (!k) return 0;
     const own = g.forts.list.filter((f) => f.owner === faction);
     const p = g.player.pos;
@@ -349,7 +349,7 @@ export class Campaign {
     let m = 0;
     if (faction === 'ally' && toPlayer) {
       // men called from another country come straight to you and join your squad (up to 16)
-      m = Math.min(k, Math.max(0, 16 - E.followers().length));
+      m = Math.min(k, Math.max(0, 30 - E.followers().length));
       for (let i = 0; i < m; i++) {
         const a = Math.random() * Math.PI * 2, r = 4 + Math.random() * 3, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
         const y = E.ground(x, z, p.y + 3) ?? p.y;
