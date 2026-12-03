@@ -129,8 +129,7 @@ function variant(faction, type, skin) {
   p = new PartList();
   p.add(box(0.28, 0.3, 0.12), mat4([0, 0.33, 0.17]), F.pack, FAB);
   p.add(box(0.29, 0.06, 0.13), mat4([0, 0.48, 0.17]), F.pack, FAB);
-  p.add(cyl(0.065, 0.065, 0.36), mat4([0, 0.56, 0.19], [0, 0, Math.PI / 2]), BEDROLL, FAB);
-  for (const s of [-1, 1]) p.add(cyl(0.068, 0.068, 0.02), mat4([s * 0.1, 0.56, 0.19], [0, 0, Math.PI / 2]), LEATHER, LEA);
+  p.add(box(0.34, 0.08, 0.12), mat4([0, 0.55, 0.18]), BEDROLL, FAB);                      // a folded blanket (not a can: only mask carriers have a gas mask can, setMaskCan)
   if (type === 'sniper') p.add(box(0.36, 0.42, 0.06), mat4([0, 0.3, 0.07]), 0x5a5a40, FAB);   // ghillie cape
   if (type === 'officer') p.add(box(0.1, 0.08, 0.05), mat4([0.15, 0.08, -0.06]), LEATHER, LEA); // map case
   v.kit = p.build();
@@ -382,6 +381,14 @@ export class Character {
 
   // a gas mask (gas bombs, explosives.js): a rubber face piece, two round glass eyepieces in
   // metal rims, a speaking valve and a ribbed filter canister at the chin, straps round the head
+  // a gas mask can at the hip: only soldiers who carry a mask have one
+  setMaskCan() {
+    if (this.maskCan) return;
+    const M = MASK_MATS(), c = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.2, 12), M.metal);
+    c.position.set(-0.17, 0.12, 0.1); c.rotation.z = 0.15;
+    for (const y of [-0.06, 0, 0.06]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.053, 0.053, 0.01, 12), M.dark); r.position.y = y; c.add(r); }
+    this.maskCan = c; this.spine.add(c);
+  }
   setMask(on) {
     if (on && !this.mask) {
       const M = MASK_MATS(), G = new THREE.Group(), add = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; G.add(m); return m; };
