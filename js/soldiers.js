@@ -113,6 +113,7 @@ class Soldier {
     this.nation = mgr.nationFor(faction);
     this.rig = new Character(this.nation, type, Math.floor(Math.random() * 3));
     this.rig.setWeapon(this.weapon || 'knife');
+    if (this.hasMask) this.rig.setMaskCan();
     if (faction === 'ally') {
       this.mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: marker('squad'), depthTest: false, transparent: true }));
       this.mark.position.y = 2.3; this.mark.scale.setScalar(0.42); this.mark.renderOrder = 5;
