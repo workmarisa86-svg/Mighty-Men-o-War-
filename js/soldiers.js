@@ -2300,7 +2300,7 @@ export class Enemies {
     this.ray.set(origin, dir);
     let best = null, bd = maxDist;
     for (const s of this.list) {
-      if (!s.alive || s.faction !== faction) continue;
+      if (!s.alive || (faction !== 'any' && s.faction !== faction)) continue;      // ('any': your shots hit your own men too)
       const p = s.pos;
       if (Math.abs(p.x - origin.x) > maxDist + 2 || Math.abs(p.z - origin.z) > maxDist + 2) continue;
       const h = s.crouch ? 1.35 : 1.88;
@@ -2392,7 +2392,8 @@ export class Enemies {
     // no friendly fire from explosives: your TNT and grenades (and your
     // soldiers') never hurt your own side, nor the enemy's theirs
     const net = this.game.net, bid = Math.random().toString(36).slice(2);
-    const friend = owner === 'player' || owner === 'ally' ? 'ally' : owner === 'enemy' ? 'enemy' : owner === 'remote' && net ? net.boomTeam || null : null;
+    // (your own blasts hurt everyone, your men too: friendly fire)
+    const friend = owner === 'ally' ? 'ally' : owner === 'enemy' ? 'enemy' : owner === 'remote' && net ? net.boomTeam || null : null;
     for (const s of this.list) {
       if (!s.alive || s.faction === friend) continue;
       const d = this.v.set(s.pos.x, s.pos.y + 0.9, s.pos.z).distanceTo(center);

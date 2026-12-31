@@ -581,21 +581,28 @@ export class Game {
     let fwd = (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0) - input.move.y;
     let strafe = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0) + input.move.x;
     fwd = Math.max(-1, Math.min(1, fwd)); strafe = Math.max(-1, Math.min(1, strafe));
-    if (input.thit('run')) this.touchRun = !this.touchRun;
     if (input.thit('crouch')) this.touchCrouch = !this.touchCrouch;
-    if (input.touch) {
-      document.querySelector('[data-btn=run]').classList.toggle('on', !!this.touchRun);
-      document.querySelector('[data-btn=crouch]').classList.toggle('on', !!this.touchCrouch);
-    }
+    if (input.touch) { const cb = document.querySelector('[data-btn=crouch]'); if (cb) cb.classList.toggle('on', !!this.touchCrouch); }
     const swim = this.player.swimming;
+    // phones: a tap on the screen jumps; a double tap turns running on or off (in deep water: dive / surface)
+    let tapJump = false, tapDive = false;
+    if (input.touch) {
+      const now = performance.now();
+      if (input.thit('tap') && !(this.aimUse && this.aimUse.target)) {
+        if (this.tapT && now - this.tapT < 300) { this.tapT = 0; if (swim) tapDive = true; else { this.touchRun = !this.touchRun; this.hud.toast(t(this.touchRun ? 'touch.runOn' : 'touch.runOff')); } }
+        else this.tapT = now;
+      }
+      if (this.tapT && now - this.tapT >= 300) { this.tapT = 0; this.jumpPulse = 0.18; }
+      if (this.jumpPulse > 0) { this.jumpPulse -= 1 / 60; tapJump = true; }
+    }
     // in the water the CROUCH toggle is ignored on phones (DIVE is held instead)
     const crouch = k('KeyC') || k('ControlLeft') || (!!this.touchCrouch && !swim);
-    const jumpHeld = k('Space') || input.tdown('jump');
+    const jumpHeld = k('Space') || tapJump;
     // double-tap Space / JUMP in deep water: dive under or swim at the surface
     let toggleDive = false;
     if (swim) {
       if (input.doubleSpace) toggleDive = true;
-      if (input.thit('jump')) { const now = performance.now(); if (now - (this.jumpTapT || 0) < 320) { toggleDive = true; this.jumpTapT = 0; } else this.jumpTapT = now; }
+      if (tapDive) toggleDive = true;
     }
     if (input.touch && swim !== this.swimUi) { this.swimUi = swim; document.body.classList.toggle('swimming', swim); }
     return {
