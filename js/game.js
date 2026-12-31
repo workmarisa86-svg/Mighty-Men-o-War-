@@ -589,10 +589,10 @@ export class Game {
     if (input.touch) {
       const now = performance.now();
       if (input.thit('tap') && !(this.aimUse && this.aimUse.target)) {
+        // (the first tap jumps at once; a second one right after it switches running instead)
         if (this.tapT && now - this.tapT < 300) { this.tapT = 0; if (swim) tapDive = true; else { this.touchRun = !this.touchRun; this.hud.toast(t(this.touchRun ? 'touch.runOn' : 'touch.runOff')); } }
-        else this.tapT = now;
+        else { this.tapT = now; this.jumpPulse = 0.18; }
       }
-      if (this.tapT && now - this.tapT >= 300) { this.tapT = 0; this.jumpPulse = 0.18; }
       if (this.jumpPulse > 0) { this.jumpPulse -= 1 / 60; tapJump = true; }
     }
     // in the water the CROUCH toggle is ignored on phones (DIVE is held instead)
