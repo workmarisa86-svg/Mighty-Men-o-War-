@@ -1406,6 +1406,16 @@ export class Enemies {
   // Walk along the trail toward this follower's place in the file.
   followTrail(s, dt, pdist) {
     const g = this.game, pl = g.player, T = this.trail, P = s.plan;
+    // you went into an HQ: they wait outside its door, spread out (soldiers told to defend it go in)
+    const F = g.forts, wf = F && F.list.find((x) => F.inside(x, pl.pos));
+    if (wf) {
+      const i = Math.max(0, this.followers().indexOf(s));
+      const ox = wf.doorOut.x - wf.doorIn.x, oz = wf.doorOut.z - wf.doorIn.z, L = Math.hypot(ox, oz) || 1, ux = ox / L, uz = oz / L;
+      const side = (i % 2 ? 1 : -1) * (2.2 + Math.floor(i / 2) % 4 * 1.4), out = 2.5 + Math.floor(i / 8) * 1.6;
+      P.goal = { x: wf.doorOut.x + ux * out - uz * side, z: wf.doorOut.z + uz * out + ux * side }; P.speed = 4;
+      s.rejoin = true;
+      return true;
+    }
     if (!T.length || !s.slot) return false;
     // join the trail at the nearest point (once, or after falling behind)
     if (s.onSeq == null || !this.trailAt(s.onSeq) || s.rejoin) {
