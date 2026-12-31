@@ -35,10 +35,14 @@ export class ContextBar {
         if (d < nd && Math.abs(s.pos.y - p.y) < 2.5) { nd = d; near = s; }
       }
       this.near = near;
+      // asking for iron or a weapon: only the soldier you point at
+      let aimed = null;
+      if (allies) { const { eye, dir } = g.aim(); const h = E.raycast(eye, dir, 4.5, 'ally'); aimed = h && h.soldier && !h.soldier.surrender ? h.soldier : null; }
+      this.aimed = aimed;
       const show = {
         follow: !!near && near.role !== 'follow',
         orders: touch && allies && E.squadMembers().length > 0 && !g.orders.isOpen,
-        askiron: !!near, askweapon: !!near,
+        askiron: !!aimed, askweapon: !!aimed,
         chest: touch && g.cabin && g.cabin.nearChest(p),
       };
       const key = (k) => touch ? '' : `<kbd>${k}</kbd>`;
@@ -68,8 +72,9 @@ export class ContextBar {
       E.issue('follow', group.includes(s) ? group : [s, ...group]);
       this.timer = 0;
     }
-    if (s && s.alive && (tap('askiron') || input.hit('KeyY'))) E.askIron(s);
-    if (s && s.alive && (tap('askweapon') || input.hit('KeyU'))) E.askItem(s, 'rifle');
+    const a = this.aimed;
+    if (a && a.alive && (tap('askiron') || input.hit('KeyY'))) E.askIron(a);
+    if (a && a.alive && (tap('askweapon') || input.hit('KeyU'))) E.askItem(a, 'rifle');
     if (tap('chest') && g.cabin && g.cabin.nearChest(g.player.pos)) g.app.openPanel('chest');
       this.pressed.clear();
   }

@@ -243,7 +243,7 @@ export class Combat {
   target(eye, dir, maxD) {
     const g = this.game;
     const a = g.animals.raycast(eye, dir, maxD);
-    const e = g.enemies.raycast(eye, dir, a ? a.dist : maxD);
+    const e = g.enemies.raycast(eye, dir, a ? a.dist : maxD, 'any');      // (friendly fire: your own men can be hit)
     const v = g.town ? g.town.folk.raycast(eye, dir, (e || a) ? (e || a).dist : maxD) : null;
     const h = g.horses ? g.horses.raycast(eye, dir, (v || e || a) ? (v || e || a).dist : maxD) : null;
     const c = g.vehicles ? g.vehicles.raycast(eye, dir, (h || v || e || a) ? (h || v || e || a).dist : maxD) : null;

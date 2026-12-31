@@ -11,7 +11,7 @@ import { t } from './i18n.js';
 
 export const TNT_RADIUS = 4;
 export const TNT_POWER = 220;
-const GRENADE = { radius: 3.5, power: 95, fuse: 3 };
+const GRENADE = { radius: 5, power: 120, fuse: 3 };        // (a wide blast: it catches everyone close by)
 const SHELL = { radius: 2.2, power: 55 };
 // craters from TNT and shells: small and shallow, with a cap on removed blocks
 export const CRATER = { radius: 2.4, depth: 1.3, maxBlocks: 36 };
