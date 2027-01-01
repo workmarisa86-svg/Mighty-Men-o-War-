@@ -157,7 +157,13 @@ export class Minimap {
     // soldiers: small dots, smaller when the area is crowded
     // a night parachute drop: the radar shows no enemies until they are close
     const dropDark = g.player.chute && g.sky.daylight < 0.5;
-    const units = g.enemies ? g.enemies.list.filter((s) => s.alive && Math.hypot(s.pos.x - p.x, s.pos.z - p.z) < (dropDark && s.faction === 'enemy' ? 18 : RADAR_RANGE)) : [];
+    // the enemy shows only while you are being shot at (and for 10 s after); paratroopers and planes always beep
+    const shotAt = performance.now() - (g.shotAtT || 0) < 10000;
+    const units = g.enemies ? g.enemies.list.filter((s) => s.alive && !(s.chute && s.faction === 'enemy') && (s.faction !== 'enemy' || shotAt) && Math.hypot(s.pos.x - p.x, s.pos.z - p.z) < (dropDark && s.faction === 'enemy' ? 18 : RADAR_RANGE)) : [];
+    const blink = Math.sin(performance.now() / 140) > 0;
+    const rimDot = (wx, wz, size) => { let [x, y, d] = toRadar(wx, wz); if (d > RADAR_RANGE) { x = R + (x - R) * RADAR_RANGE / d; y = R + (y - R) * RADAR_RANGE / d; } c.fillStyle = blink ? '#ff2a1a' : '#7a1a10'; c.strokeStyle = '#000'; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, size, 0, Math.PI * 2); c.fill(); c.stroke(); };
+    if (g.paratroops) { for (const s of g.paratroops.air) if (s.alive && s.faction === 'enemy') rimDot(s.pos.x, s.pos.z, 3.5); for (const P of g.paratroops.planes) rimDot(P.pos.x, P.pos.z, 5.5); }
+    if (g.landings) { g.landings = g.landings.filter((L) => L.until > performance.now()); for (const L of g.landings) rimDot(L.x, L.z, 6); }
     const dot = units.length > 18 ? 2 : units.length > 9 ? 2.5 : 3;
     for (const s of units) {
       const [x, y] = toRadar(s.pos.x, s.pos.z);
