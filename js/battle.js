@@ -68,7 +68,7 @@ export class Battle {
       if (this.b.by === 'plane' && g.paratroops) g.paratroops.enemyDrop(home, Math.min(8, n));
       else {
         const at = this.b.by === 'boat' ? E.beachSpot() : E.farSpot(80, 'enemy', home.center, 95);
-        if (at) E.missionSquad('enemy', n, at, { fort: home });
+        if (at) { E.missionSquad('enemy', n, at, { fort: home }); g.warnLanding(at.x, at.z); }
       }
       g.hud.alert(t('battle.wave', { n: this.waves, of: this.maxWaves }));
       sfx.siren();

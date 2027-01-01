@@ -252,12 +252,14 @@ export class Combat {
     if (r) return r;
     const rg = g.camp ? g.camp.raycast(eye, dir, best ? best.dist : maxD) : null;   // a practice target
     const tk = g.trucks ? g.trucks.raycast(eye, dir, (rg || best) ? (rg || best).dist : maxD) : null;   // a supply truck
-    return tk || rg || best;
+    const pl = g.paratroops && g.paratroops.planes.length ? g.paratroops.raycast(eye, dir, (tk || rg || best) ? (tk || rg || best).dist : maxD) : null;   // an enemy transport plane
+    return pl || tk || rg || best;
   }
   applyHit(hit, damage, { silent = false, weapon = 'knife', dist = 0 } = {}) {
     const g = this.game;
     if (hit.range) { g.camp.hitTarget(hit, weapon); return; }            // a practice target (camp.js)
     if (hit.truck) { g.trucks.hurt(hit.truck, damage, 'player'); return; }   // a supply truck (trucks.js)
+    if (hit.plane) { g.paratroops.hurtPlane(hit.plane, damage); return; }     // an enemy transport (paratroops.js)
     if ((hit.soldier || hit.tank) && g.record) damage *= g.record.dmgMul();      // (War: your rank's strength, record.js)
     if (hit.remote) { if (g.net.hitPlayer(hit.remote, damage, hit.head, weapon, dist)) { g.hud.hitMarker(hit.head); sfx.hitMark(); } return; }
     if (hit.villager && hit.villager.netId != null && g.net && g.net.guest) { g.net.hitMan(hit.villager.netId, damage, hit.head, { w: weapon, head: !!hit.head, dist: Math.round(dist) }); g.hud.hitMarker(hit.head); sfx.hitMark(); return; }   // (the host's outlaw takes it)

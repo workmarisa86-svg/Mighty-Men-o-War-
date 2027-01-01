@@ -989,6 +989,13 @@ export class Game {
     p.pos.set(s.x, s.y, s.z);
   }
 
+  // enemies landing by land or sea: an alert with their direction; a mark on the radar's rim for a while
+  warnLanding(x, z) {
+    const p = this.player.pos, a = Math.atan2(x - p.x, -(z - p.z)), i = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
+    const DIRS = ['dir.n', 'dir.ne', 'dir.e', 'dir.se', 'dir.s', 'dir.sw', 'dir.w', 'dir.nw'];
+    (this.landings || (this.landings = [])).push({ x, z, until: performance.now() + 30000 });
+    this.hud.alert(t('land.incoming', { dir: t(DIRS[i]) }));
+  }
   // TNT set on a road: the block sits under the smooth surface, so a charge is shown on top of it
   roadCharge(x, y, z) {
     const s = this.world.roadSurface(x + 0.5, z + 0.5);
@@ -1100,6 +1107,7 @@ export class Game {
 
   damage(n, cause = 'hurt', from = null, opts = {}) {
     if (this.dead || this.dying || n <= 0) return;
+    if (cause === 'combat') this.shotAtT = performance.now();       // (shot at: the radar shows the enemy for a while, minimap.js)
     if (this.player.car && cause === 'combat') n = this.vehicles.absorb(n);     // the car takes most of it
     if (this.vwar && this.vwar.active) {                                       // your tank or plane takes it
       n = this.vwar.absorb(n, cause);

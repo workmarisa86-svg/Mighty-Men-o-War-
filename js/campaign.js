@@ -216,6 +216,7 @@ export class Campaign {
       if (!at) continue;
       const sq = E.missionSquad('enemy', 6, at, f ? { fort: f } : { player: true, x: g.player.pos.x, z: g.player.pos.z });
       sq.campaignAttack = true;
+      if (i === 0) g.warnLanding(at.x, at.z);
     }
     if (targets.length && g.paratroops) g.paratroops.enemyDrop(targets[0], Math.min(6, A.n - groups * 6));
     g.hud.alert(t('camp.attackHere', { from: t('cname.' + A.from) }));
